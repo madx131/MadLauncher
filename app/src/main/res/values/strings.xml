@@ -791,7 +791,7 @@
     <string name="tour_next">Next</string>
     <string name="tour_show">Show the tour</string>
     <string name="tour_show_sub">A short look at what MAD does</string>
-    <string name="tour_pages_title">Hold the page</string>
+    <string name="tour_pages_title">How to open Launcher settings</string>
     <string name="tour_pages_body">Hold an empty spot. Each row does one thing.</string>
     <string name="tour_menu_wallpaper">The picture behind the page.</string>
     <string name="tour_menu_widget">A piece from another app.</string>
@@ -848,7 +848,9 @@
     <string name="tour_action_title">Action Box</string>
     <string name="tour_action_body">Search apps, the web, and ! words.</string>
     <string name="tour_bangs_title">Bangs</string>
-    <string name="tour_bangs_body">A ! word from DuckDuckGo. !w opens Wikipedia. !yt opens YouTube.</string>
+    <string name="tour_bangs_body">DuckDuckGo !bangs are shortcut commands (like !w, !g, !a) that instantly redirect your search from DuckDuckGo to another site\'s own search engine, with over 13,500 bangs available.</string>
+    <string name="tour_drawer_title">App drawer</string>
+    <string name="tour_drawer_body">These are the icons MAD adds.</string>
     <string name="tour_checks_title">Search checks</string>
     <string name="tour_checks_green">Type in Action Box, then open the search.</string>
     <string name="tour_checks_blue">Open that app on its empty search screen.</string>

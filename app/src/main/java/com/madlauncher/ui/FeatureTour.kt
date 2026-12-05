@@ -1,11 +1,11 @@
 package com.madlauncher.ui
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,7 +36,6 @@ import androidx.compose.ui.unit.sp
 import com.madlauncher.R
 import com.madlauncher.tool.ToolApps
 import com.madlauncher.tool.ToolCatalog
-import kotlinx.coroutines.launch
 
 private enum class TourCard {
     Menu, Glance, Docks, Shortcuts, Action, Bangs, Checks, Tools, Nav, Gestures, Themes,
@@ -48,8 +44,7 @@ private enum class TourCard {
 private val CheckGreen = Color(0xFF1DB954)
 private val CheckBlue = Color(0xFF2196F3)
 
-/** About tour. Pictures are captures of MAD on a generic home. */
-@OptIn(ExperimentalFoundationApi::class)
+/** About tour. Pictures are captures of MAD. Pages turn like a book. */
 @Composable
 fun FeatureTour(
     palette: GuidePalette,
@@ -58,18 +53,19 @@ fun FeatureTour(
     modifier: Modifier = Modifier,
 ) {
     val cards = TourCard.entries
-    val pager = rememberPagerState { cards.size }
-    val scope = rememberCoroutineScope()
+    val motion = tourMotionEnabled()
+    val book = rememberTourBookState(cards.size, motion)
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 18.dp, vertical = 4.dp),
     ) {
-        HorizontalPager(
-            state = pager,
+        TourBook(
+            state = book,
+            motion = motion,
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) { page ->
-            TourPage(cards[page], palette)
+            TourPage(cards[page], palette, motion && book.fraction == 0f)
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
@@ -79,21 +75,29 @@ fun FeatureTour(
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 3.dp)
-                        .size(if (index == pager.currentPage) 8.dp else 6.dp)
+                        .size(if (index == book.index) 8.dp else 6.dp)
                         .clip(CircleShape)
-                        .background(if (index == pager.currentPage) palette.blue else palette.line),
+                        .background(if (index == book.index) palette.blue else palette.line),
                 )
             }
         }
-        val last = pager.currentPage == cards.lastIndex
-        GuideButton(
-            label = stringResource(if (last) R.string.home_style_continue else R.string.tour_next),
-            palette = palette,
-            onClick = {
-                if (last) onDone()
-                else scope.launch { pager.animateScrollToPage(pager.currentPage + 1) }
-            },
-        )
+        val last = book.index == cards.lastIndex
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (book.index > 0) {
+                GuideButton(
+                    label = stringResource(R.string.settings_back),
+                    palette = palette,
+                    onClick = { book.turnBack() },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            GuideButton(
+                label = stringResource(if (last) R.string.home_style_continue else R.string.tour_next),
+                palette = palette,
+                onClick = { if (last) onDone() else book.turnForward() },
+                modifier = Modifier.weight(1f),
+            )
+        }
         GuideTextButton(
             label = stringResource(R.string.setup_skip),
             palette = palette,
@@ -133,7 +137,7 @@ private val TourCard.body: Int
     }
 
 @Composable
-private fun TourPage(card: TourCard, palette: GuidePalette) {
+private fun TourPage(card: TourCard, palette: GuidePalette, motion: Boolean) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -141,6 +145,21 @@ private fun TourPage(card: TourCard, palette: GuidePalette) {
             .padding(bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Text(
+            stringResource(card.title),
+            color = palette.fg,
+            fontWeight = FontWeight.Bold,
+            fontSize = 22.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        Text(
+            stringResource(card.body),
+            color = palette.muted,
+            fontSize = 15.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp, bottom = 8.dp),
+        )
         BoxWithConstraints(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center,
@@ -152,36 +171,32 @@ private fun TourPage(card: TourCard, palette: GuidePalette) {
             Box(artModifier) {
                 when (card) {
                     TourCard.Menu -> Shot(R.drawable.tour_menu, stringResource(card.title), palette)
-                    TourCard.Glance -> Shot(R.drawable.tour_glance, stringResource(card.title), palette)
+                    TourCard.Glance -> Shot(R.drawable.tour_glance, stringResource(card.title), palette) {
+                        if (motion) GlanceFinger()
+                    }
                     TourCard.Docks -> DockShots(palette)
                     TourCard.Shortcuts -> Shot(R.drawable.tour_shortcut, stringResource(card.title), palette)
-                    TourCard.Action -> Shot(R.drawable.tour_action, stringResource(card.title), palette)
-                    TourCard.Bangs -> Shot(R.drawable.tour_bangs, stringResource(card.title), palette)
-                    TourCard.Checks -> Shot(R.drawable.tour_checks, stringResource(card.title), palette)
+                    TourCard.Action -> Shot(R.drawable.tour_action, stringResource(card.title), palette) {
+                        if (motion) SearchFinger(checks = false)
+                    }
+                    TourCard.Bangs -> Shot(R.drawable.tour_bangs, stringResource(card.title), palette) {
+                        if (motion) SearchFinger(checks = false)
+                    }
+                    TourCard.Checks -> Shot(R.drawable.tour_checks, stringResource(card.title), palette) {
+                        if (motion) SearchFinger(checks = true)
+                    }
                     TourCard.Tools -> Shot(R.drawable.tour_tools, stringResource(card.title), palette)
                     TourCard.Nav -> Shot(R.drawable.tour_nav, stringResource(card.title), palette)
-                    TourCard.Gestures -> Shot(R.drawable.tour_gestures, stringResource(card.title), palette)
+                    TourCard.Gestures -> Shot(R.drawable.tour_gestures, stringResource(card.title), palette) {
+                        if (motion) GestureFinger()
+                    }
                     TourCard.Themes -> ThemeShots(palette)
                 }
             }
         }
-        Text(
-            stringResource(card.title),
-            color = palette.fg,
-            fontWeight = FontWeight.Bold,
-            fontSize = 22.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 12.dp),
-        )
-        Text(
-            stringResource(card.body),
-            color = palette.muted,
-            fontSize = 15.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp),
-        )
         when (card) {
             TourCard.Menu -> MenuLegend(palette)
+            TourCard.Shortcuts -> DrawerIcons(palette)
             TourCard.Checks -> CheckLegend(palette)
             TourCard.Tools -> ToolLegend(palette)
             else -> Unit
@@ -190,18 +205,27 @@ private fun TourPage(card: TourCard, palette: GuidePalette) {
 }
 
 @Composable
-private fun Shot(res: Int, description: String, palette: GuidePalette, caption: String? = null) {
+private fun Shot(
+    res: Int,
+    description: String,
+    palette: GuidePalette,
+    caption: String? = null,
+    hand: @Composable BoxScope.() -> Unit = {},
+) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Image(
-            painter = painterResource(res),
-            contentDescription = description,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .border(1.dp, palette.line, RoundedCornerShape(18.dp))
-                .background(palette.card),
-        )
+        Box(Modifier.fillMaxWidth()) {
+            Image(
+                painter = painterResource(res),
+                contentDescription = description,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, palette.line, RoundedCornerShape(18.dp))
+                    .background(palette.card),
+            )
+            Box(Modifier.matchParentSize(), content = hand)
+        }
         if (caption != null) {
             Text(
                 caption,
@@ -250,6 +274,63 @@ private fun ThemeShots(palette: GuidePalette) {
                     Box(Modifier.weight(1f)) {
                         Shot(res, stringResource(name), palette, stringResource(name))
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Icons MAD puts in the app drawer: the two launcher activities, plus settings. */
+@Composable
+private fun DrawerIcons(palette: GuidePalette) {
+    val icons = listOf(
+        R.drawable.ic_action_box to R.string.action_box_shortcut_short,
+        R.drawable.ic_action_box to R.string.action_box_settings,
+        R.drawable.ic_launcher_foreground to R.string.mad_settings_label,
+        R.drawable.ic_mad_tools to R.string.mad_tools_name,
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(palette.card)
+            .border(1.dp, palette.line, RoundedCornerShape(18.dp))
+            .padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(R.string.tour_drawer_title),
+            color = palette.fg,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+        )
+        Text(
+            stringResource(R.string.tour_drawer_body),
+            color = palette.muted,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            icons.forEach { (art, label) ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                    Image(
+                        painter = painterResource(art),
+                        contentDescription = stringResource(label),
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                    )
+                    Text(
+                        stringResource(label),
+                        color = palette.fg,
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
         }
