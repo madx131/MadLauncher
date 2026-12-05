@@ -7140,6 +7140,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openShortcutEditor(itemId: String) {
+        navShortcutEditKind = null
         iconMakerEditId = itemId
         iconMakerPackage = null
         iconMakerOpen = true
@@ -7589,6 +7590,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun beginShortcutEdit(itemId: String) {
+        navShortcutEditKind = null
         iconMakerEditId = itemId
         iconMakerPackage = null
         iconMakerOpen = true
@@ -7783,7 +7785,51 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return ext in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp")
     }
 
+    /**
+     * Writes an edited home folder without rebuilding members from the app catalog.
+     * [keptKeys] are [FolderEdit.key] values. [addedPackages] are apps newly ticked.
+     */
+    fun saveEditedFolder(title: String, keptKeys: Set<String>, addedPackages: Set<String>) {
+        val edit = iconMakerEditId?.let { homeItem(it) }
+        if (edit?.isFolder != true) return
+        val additions = apps
+            .asSequence()
+            .filter { it.packageName in addedPackages }
+            .distinctBy { it.packageName }
+            .map { FolderApp.from(it) }
+            .toList()
+        val edited = FolderEdit.apply(
+            existing = edit.folderApps,
+            title = title,
+            fallbackTitle = edit.title,
+            keptKeys = keptKeys,
+            additions = additions,
+        )
+        if (edited == null) {
+            showToast(overlayString(R.string.shortcut_folder_need_two))
+            return
+        }
+        val next = edit.copy(title = edited.title, folderApps = edited.members)
+        homePages = homePages.map { page ->
+            page.copy(items = page.items.map { if (it.id == edit.id) next else it })
+        }
+        store.homePages = homePages
+        showToast(overlayString(R.string.shortcut_updated))
+        closeIconMaker()
+    }
+
     fun placeShortcutFolder(title: String, picked: List<LaunchableApp>) {
+        val editingFolder = iconMakerEditId?.let { homeItem(it) }?.takeIf { it.isFolder }
+        if (editingFolder != null) {
+            val selected = picked.map { it.packageName }.filter { it.isNotBlank() }.toSet()
+            val shortcutPackages = editingFolder.folderApps.filter { it.isShortcut }.map { it.packageName }.toSet()
+            val kept = editingFolder.folderApps.mapIndexedNotNull { index, member ->
+                if (member.isShortcut || member.packageName in selected) FolderEdit.key(index, member) else null
+            }.toSet()
+            saveEditedFolder(title, kept, selected - shortcutPackages)
+            return
+        }
+        if (iconMakerEditId != null) return
         if (picked.size < 2) {
             showToast(overlayString(R.string.shortcut_folder_need_two))
             return
@@ -7795,18 +7841,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 "mad-folder",
                 picked.distinctBy { it.packageName }.joinToString("|") { it.packageName },
             )
-            return
-        }
-        val edit = iconMakerEditId?.let { homeItem(it) }
-        if (edit?.isFolder == true) {
-            val next = edit.copy(
-                title = title.trim().ifBlank { edit.title.ifBlank { "Folder" } },
-                folderApps = picked.distinctBy { it.packageName }.map { FolderApp.from(it) },
-            )
-            homePages = homePages.map { page -> page.copy(items = page.items.map { if (it.id == edit.id) next else it }) }
-            store.homePages = homePages
-            showToast(overlayString(R.string.shortcut_updated))
-            closeIconMaker()
             return
         }
         val page = homePages.getOrNull(homePageIndex) ?: return
@@ -7889,6 +7923,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             return
         }
         val existing = iconMakerEditId?.let { homeItem(it) }
+        if (existing?.isFolder == true) return
         if (existing != null && existing.isShortcut) {
             val path = icon?.let { com.madlauncher.pin.PinShortcutHelper.saveIcon(app, existing.id, it) } ?: existing.iconPath
             val next = existing.copy(

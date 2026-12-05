@@ -726,7 +726,7 @@
     "shortcut_split_swap": "Swap",
     "shortcut_split_test": "Test",
     "shortcut_folder_name": "Folder name",
-    "shortcut_folder_need_two": "Pick at least two apps",
+    "shortcut_folder_need_two": "Keep at least two",
     "shortcut_intent_action": "Action",
     "shortcut_intent_data": "Data",
     "shortcut_intent_package": "Package, optional",
