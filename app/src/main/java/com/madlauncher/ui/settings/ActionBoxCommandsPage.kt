@@ -342,7 +342,7 @@ private fun PillChoice(label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ActionBoxPillPreview(vm: LauncherViewModel) {
+internal fun ActionBoxPillPreview(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     val pill = s.actionBoxPillColor
     val pillBorder = s.actionBoxPillBorderColor

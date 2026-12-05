@@ -4270,10 +4270,20 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private var aboutParent: SettingsRoute = SettingsRoute.HUB
 
+    /** One-shot Back target when a page is opened from somewhere other than its default parent. */
+    private var settingsOpenedFrom: SettingsRoute? = null
+
     fun openSettingsRoute(route: SettingsRoute) {
+        settingsOpenedFrom = null
         if (route != SettingsRoute.ACTION_BOX_COMMAND_EDIT) commandEditId = null
         settingsRoute = route
         refreshPlatformProfile()
+    }
+
+    /** Opens [route]. The next Back goes to [parent], then the usual stack. */
+    fun openSettingsFrom(route: SettingsRoute, parent: SettingsRoute) {
+        openSettingsRoute(route)
+        settingsOpenedFrom = parent
     }
 
     fun openAbout(from: SettingsRoute) {
@@ -4392,6 +4402,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun settingsBack() {
         if (settingsRoute == SettingsRoute.ABOUT) {
+            settingsOpenedFrom = null
             val parent = aboutParent
             aboutParent = SettingsRoute.HUB
             settingsRoute = parent
@@ -4402,7 +4413,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             settingsRoute = SettingsRoute.ACTION_BOX_COMMANDS
             return
         }
-        val next = SettingsBackStack.parent(
+        val pinned = settingsOpenedFrom
+        settingsOpenedFrom = null
+        val next = pinned ?: SettingsBackStack.parent(
             settingsRoute,
             settingsFromActionBox,
             independentActionBox,
