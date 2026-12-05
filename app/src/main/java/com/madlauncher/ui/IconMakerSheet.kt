@@ -68,6 +68,9 @@ import androidx.compose.ui.unit.sp
 import com.madlauncher.R
 import com.madlauncher.data.ContactEntry
 import com.madlauncher.data.ContactGroup
+import com.madlauncher.data.FolderApp
+import com.madlauncher.data.FolderEdit
+import com.madlauncher.data.HomeItem
 import com.madlauncher.data.LaunchableApp
 import com.madlauncher.data.WhatsAppGroupShortcut
 import com.madlauncher.data.LauncherViewModel
@@ -100,28 +103,45 @@ fun IconMakerSheet(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     val theme = LocalMadTheme.current
     val chrome = vm.displayAppearance.lookChrome(theme.colors)
     val c = theme.colors
-    var step by remember { mutableStateOf(MakerStep.HUB) }
+    val editing = vm.iconMakerEditId?.let { vm.homeItem(it) }
+    var step by remember { mutableStateOf(initialMakerStep(editing)) }
     var query by remember { mutableStateOf("") }
     var person by remember { mutableStateOf<ContactEntry?>(null) }
     var firstApp by remember { mutableStateOf<LaunchableApp?>(null) }
     var secondApp by remember { mutableStateOf<LaunchableApp?>(null) }
     var pickingFirst by remember { mutableStateOf(true) }
-    var folderName by remember { mutableStateOf("") }
+    var folderName by remember {
+        mutableStateOf(editing?.takeIf { it.isFolder }?.title.orEmpty())
+    }
     var pickedFolders by remember { mutableStateOf(setOf<String>()) }
+    var keptMemberKeys by remember {
+        mutableStateOf(
+            editing?.takeIf { it.isFolder }?.folderApps
+                ?.mapIndexed { index, member -> FolderEdit.key(index, member) }
+                ?.toSet()
+                ?: emptySet(),
+        )
+    }
     var minutes by remember { mutableStateOf("") }
     var hour by remember { mutableStateOf("") }
     var minute by remember { mutableStateOf("") }
     var bangWord by remember { mutableStateOf("") }
     var bangQuery by remember { mutableStateOf("") }
     var webUrl by remember { mutableStateOf("") }
-    val editing = vm.iconMakerEditId?.let { vm.homeItem(it) }
+    var loadedFolderId by remember { mutableStateOf(editing?.takeIf { it.isFolder }?.id) }
 
     LaunchedEffect(vm.iconMakerEditId) {
         val item = vm.iconMakerEditId?.let { vm.homeItem(it) } ?: return@LaunchedEffect
         when {
             item.isFolder -> {
-                folderName = item.title
-                pickedFolders = item.folderApps.map { it.packageName }.toSet()
+                if (loadedFolderId != item.id) {
+                    folderName = item.title
+                    keptMemberKeys = item.folderApps.mapIndexed { index, member ->
+                        FolderEdit.key(index, member)
+                    }.toSet()
+                    pickedFolders = emptySet()
+                    loadedFolderId = item.id
+                }
                 step = MakerStep.FOLDER
             }
             item.activityName.startsWith("user-command:") -> {
@@ -147,7 +167,7 @@ fun IconMakerSheet(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     step = MakerStep.SEARCH
                 }
             }
-            item.activityName.startsWith("contact-group:") -> step = MakerStep.GROUP
+            FolderEdit.isGroupShortcut(item.activityName, item.intentUri) -> step = MakerStep.GROUP
             item.activityName.startsWith("contact-open:") -> {
                 val found = vm.contactById(item.activityName.removePrefix("contact-open:"))
                 if (found != null) {
@@ -177,17 +197,22 @@ fun IconMakerSheet(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         step = next
     }
 
-    BackHandler {
-        step = if (step == MakerStep.HUB || editing != null && step != MakerStep.OPEN_WITH && step != MakerStep.SPLIT_NEXT && step != MakerStep.WEB_OPEN) {
-            vm.closeIconMaker()
-            MakerStep.HUB
-        } else when (step) {
-            MakerStep.OPEN_WITH -> MakerStep.CONTACT
-            MakerStep.WEB_OPEN -> MakerStep.WEB
-            MakerStep.SPLIT_NEXT -> MakerStep.SPLIT
-            else -> MakerStep.HUB
+    val closing = step == MakerStep.HUB ||
+        (editing != null && step != MakerStep.OPEN_WITH && step != MakerStep.SPLIT_NEXT && step != MakerStep.WEB_OPEN)
+
+    fun retreat() {
+        query = ""
+        when {
+            step == MakerStep.HUB -> vm.closeIconMaker()
+            step == MakerStep.OPEN_WITH -> step = MakerStep.CONTACT
+            step == MakerStep.WEB_OPEN -> step = MakerStep.WEB
+            step == MakerStep.SPLIT_NEXT -> step = MakerStep.SPLIT
+            editing != null -> vm.closeIconMaker()
+            else -> go(MakerStep.HUB)
         }
     }
+
+    BackHandler { retreat() }
 
     Column(
         modifier = modifier
@@ -239,7 +264,19 @@ fun IconMakerSheet(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     MakerStep.WEB -> WebLinkStep(vm, webUrl, { webUrl = it }, chrome) { go(MakerStep.WEB_OPEN) }
                     MakerStep.WEB_OPEN -> WebBrowserStep(vm, webUrl)
                     MakerStep.EDIT -> EditShortcutList(vm)
-                    MakerStep.FOLDER -> FolderPicker(vm, folderName, { folderName = it }, query, { query = it }, pickedFolders, { pickedFolders = it }, chrome)
+                    MakerStep.FOLDER -> FolderPicker(
+                        vm,
+                        folderName,
+                        { folderName = it },
+                        query,
+                        { query = it },
+                        existing = editing?.takeIf { it.isFolder }?.folderApps.orEmpty(),
+                        keptKeys = keptMemberKeys,
+                        onKept = { keptMemberKeys = it },
+                        added = pickedFolders,
+                        onAdded = { pickedFolders = it },
+                        chrome = chrome,
+                    )
                     MakerStep.SPLIT -> SplitSetup(
                         vm = vm,
                         first = firstApp,
@@ -278,37 +315,47 @@ fun IconMakerSheet(vm: LauncherViewModel, modifier: Modifier = Modifier) {
             }
         }
         if (step == MakerStep.FOLDER) {
-            val chosenCount = pickedFolders.size
+            val editingFolder = editing?.takeIf { it.isFolder }
+            val chosenCount = if (editingFolder != null) {
+                FolderEdit.assemble(
+                    editingFolder.folderApps,
+                    keptMemberKeys,
+                    vm.apps.filter { it.packageName in pickedFolders }.distinctBy { it.packageName }.map { FolderApp.from(it) },
+                ).size
+            } else {
+                pickedFolders.size
+            }
             MakerRow(
                 label = stringResource(R.string.shortcut_confirm),
                 radius = chrome.rowRadius,
                 detail = if (chosenCount > 0) chosenCount.toString() else null,
                 filled = true,
             ) {
-                val chosen = vm.apps.filter { it.packageName in pickedFolders }.distinctBy { it.packageName }
-                vm.placeShortcutFolder(folderName, chosen)
+                if (editingFolder != null) {
+                    vm.saveEditedFolder(folderName, keptMemberKeys, pickedFolders)
+                } else {
+                    val chosen = vm.apps.filter { it.packageName in pickedFolders }.distinctBy { it.packageName }
+                    vm.placeShortcutFolder(folderName, chosen)
+                }
             }
         }
         Text(
-            stringResource(if (step == MakerStep.HUB) R.string.cancel else R.string.shortcut_back),
+            stringResource(if (closing) R.string.cancel else R.string.shortcut_back),
             color = c.primary,
             fontFamily = chrome.font,
             fontSize = 16.sp,
             modifier = Modifier
-                .clickable {
-                    if (step == MakerStep.HUB) vm.closeIconMaker()
-                    else go(
-                        when (step) {
-                            MakerStep.OPEN_WITH -> MakerStep.CONTACT
-                            MakerStep.WEB_OPEN -> MakerStep.WEB
-                            MakerStep.SPLIT_NEXT -> MakerStep.SPLIT
-                            else -> MakerStep.HUB
-                        },
-                    )
-                }
+                .clickable { retreat() }
                 .padding(vertical = 14.dp),
         )
     }
+}
+
+private fun initialMakerStep(item: HomeItem?): MakerStep = when {
+    item == null -> MakerStep.HUB
+    item.isFolder -> MakerStep.FOLDER
+    FolderEdit.isGroupShortcut(item.activityName, item.intentUri) -> MakerStep.GROUP
+    else -> MakerStep.HUB
 }
 
 private fun openDocumentIntent(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -629,22 +676,69 @@ private fun FolderPicker(
     onName: (String) -> Unit,
     query: String,
     onQuery: (String) -> Unit,
-    picked: Set<String>,
-    onPicked: (Set<String>) -> Unit,
+    existing: List<FolderApp>,
+    keptKeys: Set<String>,
+    onKept: (Set<String>) -> Unit,
+    added: Set<String>,
+    onAdded: (Set<String>) -> Unit,
     chrome: com.madlauncher.ui.theme.LookChrome,
 ) {
     MakerField(folderName, stringResource(R.string.shortcut_folder_name), chrome.font, onName)
     MakerField(query, stringResource(R.string.icon_maker_search), chrome.font, onQuery)
-    val apps = remember(query, vm.apps) {
-        vm.apps.filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }
+    val memberApps = existing.filter { !it.isShortcut }.map { it.packageName }.toSet()
+    if (existing.isNotEmpty()) {
+        val members = existing.mapIndexedNotNull { index, member ->
+            val label = folderMemberLabel(vm, member)
+            if (query.isNotBlank() && !label.contains(query, ignoreCase = true)) return@mapIndexedNotNull null
+            val key = FolderEdit.key(index, member)
+            val on = key in keptKeys
+            val art = member.iconPath.takeIf { it.isNotBlank() }?.let {
+                runCatching { android.graphics.BitmapFactory.decodeFile(it) }.getOrNull()
+            }
+            val appIcon = if (art == null) folderMemberApp(vm, member)?.icon else null
+            val glyph = if (art == null && appIcon == null && member.isShortcut) shortcutGlyph(member.activityName) else null
+            Choice(
+                label = label,
+                icon = glyph,
+                appIcon = appIcon,
+                packageName = if (art == null && appIcon != null) member.packageName else null,
+                marked = on,
+                art = art,
+            ) {
+                onKept(if (on) keptKeys - key else keptKeys + key)
+            }
+        }
+        if (members.isNotEmpty()) ChoiceGrid(members)
+    }
+    val apps = remember(query, vm.apps, memberApps) {
+        vm.apps.filter { it.packageName !in memberApps }
+            .filter { query.isBlank() || it.label.contains(query, ignoreCase = true) }
             .distinctBy { it.packageName }
     }
     ChoiceGrid(apps.map { app ->
-        val on = app.packageName in picked
+        val on = app.packageName in added
         Choice(app.label, appIcon = app.icon, packageName = app.packageName, marked = on) {
-            onPicked(if (on) picked - app.packageName else picked + app.packageName)
+            onAdded(if (on) added - app.packageName else added + app.packageName)
         }
     })
+}
+
+private fun folderMemberApp(vm: LauncherViewModel, member: FolderApp): LaunchableApp? {
+    val exact = vm.apps.firstOrNull { it.packageName == member.packageName && it.activityName == member.activityName }
+    if (exact != null) return exact
+    if (member.isShortcut && member.packageName.isBlank()) return null
+    return vm.apps.firstOrNull { it.packageName == member.packageName && member.packageName.isNotBlank() }
+}
+
+private fun folderMemberLabel(vm: LauncherViewModel, member: FolderApp): String {
+    if (member.isShortcut) {
+        val titled = member.title.ifBlank {
+            vm.shortcutHomeLabel(member.toHomeItem(member.id.ifBlank { "member" }, 0, 0))
+        }
+        return titled.ifBlank { member.packageName }.ifBlank { "Shortcut" }
+    }
+    return folderMemberApp(vm, member)?.label
+        ?: member.title.ifBlank { member.packageName }
 }
 
 @Composable

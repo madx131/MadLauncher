@@ -943,7 +943,7 @@
     <string name="shortcut_split_swap">Swap</string>
     <string name="shortcut_split_test">Test</string>
     <string name="shortcut_folder_name">Folder name</string>
-    <string name="shortcut_folder_need_two">Pick at least two apps</string>
+    <string name="shortcut_folder_need_two">Keep at least two</string>
     <string name="shortcut_intent_action">Action</string>
     <string name="shortcut_intent_data">Data</string>
     <string name="shortcut_intent_package">Package, optional</string>
