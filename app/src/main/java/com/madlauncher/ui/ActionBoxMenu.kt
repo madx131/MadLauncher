@@ -94,7 +94,12 @@ private fun appMatch(label: String, query: String): Int {
     }
 }
 
-private data class SearchTool(val id: String, val label: Int, val icon: ImageVector)
+private data class SearchTool(
+    val id: String,
+    val label: Int,
+    val icon: ImageVector,
+    val subtitle: Int? = null,
+)
 
 private data class RowChrome(
     val radius: Dp,
@@ -227,7 +232,7 @@ fun ActionBoxMenu(
         SearchTool("pressure", R.string.action_box_tool_pressure, Icons.Outlined.Speed),
         SearchTool("translate", R.string.action_box_tool_translate, Icons.Outlined.Translate),
         SearchTool("currency", R.string.tool_currency, Icons.Outlined.CurrencyExchange),
-        SearchTool("duck", R.string.tool_duck, Icons.Outlined.AutoAwesome),
+        SearchTool("duck", R.string.tool_duck, Icons.Outlined.AutoAwesome, R.string.tool_ask_sub),
         SearchTool("awake", R.string.tool_awake, Icons.Outlined.StayPrimaryPortrait),
     ).filter { tool ->
         when (tool.id) {
@@ -612,14 +617,24 @@ private fun ToolIconColumn(
                                 },
                             ),
                     )
-                    Text(
-                        stringResource(tool.label),
-                        color = c.fg,
-                        fontSize = metrics.label,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(start = metrics.padH),
-                    )
+                    Column(modifier = Modifier.padding(start = metrics.padH).weight(1f, fill = false)) {
+                        Text(
+                            stringResource(tool.label),
+                            color = c.fg,
+                            fontSize = metrics.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (tool.subtitle != null) {
+                            Text(
+                                stringResource(tool.subtitle),
+                                color = c.muted,
+                                fontSize = metrics.bangSub,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
                 if (answer != null) {
                     Text(
