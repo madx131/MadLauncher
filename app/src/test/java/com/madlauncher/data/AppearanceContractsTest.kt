@@ -128,6 +128,20 @@ class AppearanceContractsTest {
     }
 
     @Test
+    fun tapHomeFromHomeIsDropped() {
+        assertEquals(null, AppearanceSettings().gestures[GestureId.TAP_HOME])
+        val loaded = AppearanceSettings.fromJson(
+            """{"gestures":{"TAP_HOME":"LOCK_SCREEN","SWIPE_UP":"NOTIFICATIONS"}}""",
+        )
+        assertEquals(null, loaded.gestures[GestureId.TAP_HOME])
+        assertEquals(GestureActionId.NOTIFICATIONS, loaded.gestures[GestureId.SWIPE_UP])
+        assertEquals(GestureActionId.SEARCH, loaded.gestures[GestureId.SWIPE_DOWN])
+        assertEquals(false, loaded.toJson().contains("TAP_HOME"))
+        val kept = AppearanceSettings(gestures = loaded.gestures + (GestureId.TAP_HOME to GestureActionId.LOCK_SCREEN))
+        assertEquals(false, kept.toJson().contains("TAP_HOME"))
+    }
+
+    @Test
     fun webSearchDefaultsToDuckDuckGoWhenMissing() {
         assertEquals(WebSearchEngine.DUCKDUCKGO, AppearanceSettings().webSearchEngine)
         assertEquals(WebSearchEngine.DUCKDUCKGO, AppearanceSettings.fromJson(null).webSearchEngine)
