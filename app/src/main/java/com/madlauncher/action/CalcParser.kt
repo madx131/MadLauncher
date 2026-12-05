@@ -14,6 +14,8 @@ data class CalcResult(
     /** Extra lines (other units / detail). */
     val extras: List<String> = emptyList(),
     val kind: CalcKind = CalcKind.MATH,
+    /** `calc`, `temp`, `measure`, or `pressure`. */
+    val group: String = "calc",
 )
 
 /**
@@ -22,7 +24,8 @@ data class CalcResult(
  */
 object CalcParser {
     fun tryParse(raw: String): CalcResult? {
-        val trimmed = raw.trim()
+        val converted = com.madlauncher.data.LanguageCommandPack.calcExpression(raw)
+        val trimmed = (converted ?: raw).trim()
         if (trimmed.isEmpty()) return null
         if (trimmed.startsWith("@") || trimmed.startsWith("!") || trimmed.startsWith("&") ||
             trimmed.startsWith("?") ||
@@ -123,6 +126,7 @@ object CalcParser {
             expression = "${formatNumber(amount)} ${from.label}",
             extras = extras,
             kind = CalcKind.CONVERSION,
+            group = "temp",
         )
     }
 
@@ -155,6 +159,7 @@ object CalcParser {
             expression = "${formatNumber(amount)} ${from.label}",
             extras = extras,
             kind = CalcKind.CONVERSION,
+            group = "measure",
         )
     }
 
@@ -175,6 +180,7 @@ object CalcParser {
             answer = "${formatNumber(value)} ${target.label}",
             expression = "${formatNumber(amount)} ${from.label}",
             kind = CalcKind.CONVERSION,
+            group = "pressure",
         )
     }
 

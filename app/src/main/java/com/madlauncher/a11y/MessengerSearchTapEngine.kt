@@ -32,7 +32,12 @@ object MessengerSearchTapEngine {
         if (head.contains(" and ", ignoreCase = true)) return false
         val want = letters(name)
         val got = letters(head)
-        return want.length >= 2 && got == want
+        if (want.length < 2 || got.length < 2) return false
+        if (got == want) return true
+        // Soft: nickname / truncated row vs full phone-book name (not groups).
+        val shorter = minOf(want.length, got.length)
+        if (shorter >= 4 && (got.startsWith(want) || want.startsWith(got))) return true
+        return tokensMatch(name, label)
     }
 
     fun tokensMatch(query: String, label: String): Boolean {
@@ -41,7 +46,12 @@ object MessengerSearchTapEngine {
         val want = words(query)
         val got = words(head)
         if (want.isEmpty() || got.isEmpty()) return false
-        return want.all { word -> got.any { editDistance(word, it) <= 1 } }
+        fun hit(word: String) = got.any { editDistance(word, it) <= 1 }
+        val hits = want.count { hit(it) }
+        if (hits >= want.size) return true
+        // Messenger often drops a middle name — keep first + last.
+        if (want.size >= 3 && hits >= want.size - 1 && hit(want.first()) && hit(want.last())) return true
+        return false
     }
 
     private fun letters(value: String): String =
@@ -70,7 +80,12 @@ object MessengerSearchTapEngine {
     fun isSearchLabel(label: String): Boolean {
         val hay = label.trim().lowercase()
         if (hay.contains("setting")) return false
-        return hay == "search" || hay == "חיפוש" || hay.startsWith("search ")
+        return hay == "search" ||
+            hay == "חיפוש" ||
+            hay == "חפש" ||
+            hay.startsWith("search ") ||
+            hay.startsWith("חיפוש ") ||
+            hay.startsWith("חפש ")
     }
 
     fun isComposerLabel(label: String): Boolean {
@@ -124,13 +139,22 @@ object MessengerSearchTapEngine {
             request.phase = MessengerSearchBridge.Phase.PickResult
             return Step.Progress
         }
+        field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         val args = Bundle().apply {
             putCharSequence(
                 AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
                 query,
             )
         }
-        if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return Step.NotFound
+        val set = field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        val pasted = if (!set) {
+            field.performAction(AccessibilityNodeInfo.ACTION_FOCUS) &&
+                field.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        } else {
+            true
+        }
+        if (!pasted) return Step.NotFound
         request.phase = MessengerSearchBridge.Phase.PickResult
         return Step.Progress
     }
@@ -168,8 +192,13 @@ object MessengerSearchTapEngine {
     private fun findSearchField(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         return firstNode(root) { node ->
             val cls = node.className?.toString().orEmpty()
+            val id = node.viewIdResourceName?.lowercase().orEmpty()
+            val label = labelOf(node).lowercase()
+            val searchy = label.contains("search") || label.contains("חיפוש") || label.contains("חפש") ||
+                id.contains("search")
             cls.contains("AutoCompleteTextView") ||
-                (isTextField(node) && labelOf(node).lowercase().contains("search"))
+                (isTextField(node) && searchy) ||
+                (node.isEditable && searchy)
         }
     }
 
@@ -219,9 +248,15 @@ object MessengerSearchTapEngine {
         walk(root) { node ->
             if (found != null || isTextField(node) || node.isEditable) return@walk
             val label = node.text?.toString().orEmpty().ifBlank { node.contentDescription?.toString().orEmpty() }
-            if (isSearchLabel(label) || isComposerLabel(label)) found = clickable(node)
+            val id = node.viewIdResourceName?.lowercase().orEmpty()
+            if (isSearchLabel(label) || isComposerLabel(label) || isSearchViewId(id)) found = clickable(node)
         }
         return found
+    }
+
+    private fun isSearchViewId(id: String): Boolean {
+        if (!id.contains("search")) return false
+        return !id.contains("voice") && !id.contains("setting")
     }
 
     private fun clickable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -235,7 +270,10 @@ object MessengerSearchTapEngine {
 
     private fun isTextField(node: AccessibilityNodeInfo): Boolean {
         val cls = node.className?.toString().orEmpty()
-        return cls.contains("EditText") || cls.contains("AutoCompleteTextView")
+        return node.isEditable ||
+            cls.contains("EditText") ||
+            cls.contains("AutoCompleteTextView") ||
+            cls.contains("TextInput")
     }
 
     private fun labelOf(node: AccessibilityNodeInfo): String = buildString {

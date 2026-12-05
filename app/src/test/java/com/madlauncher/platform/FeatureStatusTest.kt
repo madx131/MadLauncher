@@ -18,7 +18,7 @@ class FeatureStatusTest {
     }
 
     @Test
-    fun compatReportDoesNotTreatMissingSocialAppsAsBroken() {
+    fun compatReportDoesNotTreatMissingAppsAsBroken() {
         val report = CompatibilityReport(
             device = DeviceOsInfo.Snapshot(
                 manufacturer = "Google",
@@ -37,8 +37,7 @@ class FeatureStatusTest {
             madVersion = "0.9.101.4",
             probedAtMillis = 1L,
             features = mapOf(
-                PlatformFeature.ACTIONBOX_SOCIAL_POST to FeatureStatus.NOT_INSTALLED,
-                PlatformFeature.ACTIONBOX_META_SOCIAL to FeatureStatus.NOT_INSTALLED,
+                PlatformFeature.SHORTCUT_MESSAGE to FeatureStatus.NOT_INSTALLED,
                 PlatformFeature.NOTIF_BADGES to FeatureStatus.WORKING,
             ),
             grants = GrantState(),

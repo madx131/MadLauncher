@@ -22,6 +22,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission
         android:name="android.permission.CHANGE_OVERLAY_PACKAGES"
         tools:ignore="ProtectedPermissions" />
@@ -51,6 +52,10 @@
     <uses-permission
         android:name="android.permission.GET_TASKS"
         tools:ignore="Deprecated" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <uses-permission
+        android:name="android.permission.REMOVE_TASKS"
+        tools:ignore="ProtectedPermissions" />
     <uses-permission
         android:name="android.permission.REAL_GET_TASKS"
         tools:ignore="ProtectedPermissions" />
@@ -70,6 +75,29 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/plain" />
+        </intent>
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+        <package android:name="org.telegram.messenger" />
+        <package android:name="com.discord" />
+        <package android:name="org.thoughtcrime.securesms" />
+        <package android:name="com.facebook.orca" />
+        <package android:name="com.instagram.android" />
+        <package android:name="com.Slack" />
+        <package android:name="com.microsoft.bing" />
+        <package android:name="com.microsoft.copilot" />
+        <package android:name="com.openai.chatgpt" />
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.anthropic.claude" />
+        <package android:name="ai.x.grok" />
+        <package android:name="ai.perplexity.app.android" />
         <intent>
             <action android:name="android.intent.action.INSERT" />
             <data android:mimeType="vnd.android.cursor.dir/contact" />
@@ -97,6 +125,19 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.MadLauncher">
+
+        <activity
+            android:name=".SearchCaptureActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".MainActivity"
@@ -135,6 +176,47 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ActionBoxSettingsActivity"
+            android:exported="false"
+            android:label="@string/action_box_settings"
+            android:icon="@drawable/ic_action_box"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.madlauncher.actionbox.settings"
+            android:excludeFromRecents="false"
+            android:autoRemoveFromRecents="false"
+            android:theme="@style/Theme.MadLauncher.Settings" />
+
+        <activity
+            android:name=".LauncherSettingsActivity"
+            android:exported="false"
+            android:label="@string/action_box_kind_launcher_settings"
+            android:icon="@mipmap/ic_launcher"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.madlauncher.launcher.settings"
+            android:excludeFromRecents="false"
+            android:autoRemoveFromRecents="false"
+            android:theme="@style/Theme.MadLauncher.Settings" />
+
+        <activity
+            android:name=".SplitScreenActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".ShortcutMakerActivity"
+            android:exported="false"
+            android:label="@string/icon_maker_title"
+            android:icon="@mipmap/ic_launcher"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.madlauncher.shortcuts"
+            android:excludeFromRecents="false"
+            android:autoRemoveFromRecents="false"
+            android:theme="@style/Theme.MadLauncher.Settings" />
 
         <activity
             android:name=".SetWallpaperActivity"
@@ -198,11 +280,50 @@
         </receiver>
 
         <activity
+            android:name=".tool.MadToolsActivity"
+            android:exported="true"
+            android:icon="@drawable/ic_mad_tools"
+            android:label="@string/mad_tools_name"
+            android:launchMode="singleTask"
+            android:taskAffinity="com.madlauncher.madtools"
+            android:excludeFromRecents="false"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.MadLauncher.Settings">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".overlay.StickyNotePickActivity"
             android:excludeFromRecents="true"
             android:exported="false"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".action.DdgNewBangActivity"
+            android:exported="false"
+            android:label="DuckDuckGo bang"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+
+        <service
+            android:name=".tool.AwakeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the screen awake from the Awake tool." />
+        </service>
+
+        <receiver
+            android:name=".tool.AwakeBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".overlay.StickyOverlayService"
@@ -251,6 +372,30 @@
                 <action android:name="com.madlauncher.action.DND_OFF" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name=".widget.MadToolsWidgetProvider"
+            android:exported="true"
+            android:label="@string/mad_tools_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mad_tools_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SearchBarWidgetProvider"
+            android:exported="true"
+            android:label="@string/action_box_search_widget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/search_bar_widget_info" />
+        </receiver>
+
         <receiver
             android:name=".BootReceiver"
             android:exported="true">

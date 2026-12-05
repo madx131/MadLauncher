@@ -42,6 +42,7 @@ import com.madlauncher.data.NewsStory
 import com.madlauncher.ui.theme.LocalMadTheme
 import java.text.DateFormat
 import java.util.Date
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun NewsPage(
@@ -75,7 +76,7 @@ fun NewsPage(
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(lookCorner())
                     .clickable { vm.openNewsPicker() }
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             )
@@ -125,9 +126,9 @@ private fun NewsCard(story: NewsStory, theme: com.madlauncher.ui.theme.MadThemeS
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(lookCorner())
             .background(c.card.copy(alpha = theme.newsAlpha))
-            .border(1.dp, c.border, RoundedCornerShape(16.dp))
+            .border(1.dp, c.border, lookCorner())
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.Top,
@@ -157,7 +158,7 @@ private fun NewsCard(story: NewsStory, theme: com.madlauncher.ui.theme.MadThemeS
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .size(96.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(c.bg),
             )
         }
@@ -181,9 +182,9 @@ fun NewsSourcePicker(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     val selected = page?.newsProviders.orEmpty().toSet()
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(lookCorner())
             .background(c.card.copy(alpha = theme.newsAlpha))
-            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .border(1.dp, c.border, lookCorner())
             .padding(14.dp)
             .heightIn(max = 460.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -254,7 +255,7 @@ fun NewsSourcePicker(vm: LauncherViewModel, modifier: Modifier = Modifier) {
             color = c.muted,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(lookCorner())
                 .clickable { vm.newsPickerOpen = false }
                 .padding(12.dp),
         )
@@ -274,7 +275,7 @@ private fun NewsSourceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(if (selected) c.primary.copy(alpha = 0.22f) else c.bg)
             .clickable(onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -283,7 +284,7 @@ private fun NewsSourceRow(
         Box(
             modifier = Modifier
                 .size(18.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .clip(lookCorner())
                 .background(if (selected) c.primary else c.border),
         )
         Spacer(Modifier.width(10.dp))

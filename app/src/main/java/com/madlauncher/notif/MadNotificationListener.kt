@@ -90,6 +90,7 @@ class MadNotificationListener : NotificationListenerService() {
             NotificationHub.clearDismissedConversation(conversationIdOf(sbn))
             MessageAlertSound.onNotificationPosted(sbn)
             MessageAlertSound.onMessagingPosted(this, sbn, rankingMap ?: currentRanking)
+            com.madlauncher.data.ChatNotificationMemory.note(this, sbn)
         }
         publish()
         publishSystemBadges(rankingMap ?: currentRanking)

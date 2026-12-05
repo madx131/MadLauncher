@@ -2,19 +2,28 @@ package com.madlauncher.data
 
 import android.app.Application
 import android.app.Notification
+import android.app.WallpaperManager
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -34,10 +43,9 @@ import com.madlauncher.action.BoxedConversion
 import com.madlauncher.action.BoxedTranslation
 import com.madlauncher.action.LiveRates
 import com.madlauncher.action.OfflinePack
-import com.madlauncher.action.OnDeviceTranslateUi
-import com.madlauncher.action.OnDeviceTranslator
 import com.madlauncher.action.AppFuzzy
 import com.madlauncher.action.ActionAppKind
+import com.madlauncher.action.AppChoice
 import com.madlauncher.action.ActionApps
 import com.madlauncher.action.AliasTarget
 import com.madlauncher.action.CallResult
@@ -45,12 +53,14 @@ import com.madlauncher.action.PostResult
 import com.madlauncher.action.ActionCommand
 import com.madlauncher.action.AbsShortcutSuggest
 import com.madlauncher.action.AppAddonGuess
+import com.madlauncher.action.AppRecipientSync
 import com.madlauncher.action.AppSpaceCapability
 import com.madlauncher.action.SpaceCapableApp
 import com.madlauncher.action.InboxOpenResult
 import com.madlauncher.action.ReusedBrowser
 import com.madlauncher.action.SocialBrowserApps
 import com.madlauncher.action.SocialInbox
+import com.madlauncher.action.SocialSearch
 import com.madlauncher.action.CommandAliases
 import com.madlauncher.action.UserShortcut
 import com.madlauncher.action.UserShortcutCombo
@@ -65,11 +75,32 @@ import com.madlauncher.action.TranslatorLanguage
 import com.madlauncher.action.TranslatorLanguages
 import com.madlauncher.action.CommandDetector
 import com.madlauncher.action.CommonAppShortcut
+import com.madlauncher.action.CategoryAlias
 import com.madlauncher.action.CommonAppShortcuts
+import com.madlauncher.action.NewAppPrompts
 import com.madlauncher.action.SpaceAddon
 import com.madlauncher.action.BangCatalog
 import com.madlauncher.action.BangEntry
+import com.madlauncher.action.BangList
+import com.madlauncher.action.BangRank
+import com.madlauncher.action.ChatEntry
+import com.madlauncher.action.ChatKind
+import com.madlauncher.action.ChatSource
+import com.madlauncher.action.CreatorStep
 import com.madlauncher.action.CustomBang
+import com.madlauncher.action.MessagingSearch
+import com.madlauncher.action.PeopleHit
+import com.madlauncher.action.PersonAction
+import com.madlauncher.action.PersonActions
+import com.madlauncher.action.RankedApp
+import com.madlauncher.action.RankedSearch
+import com.madlauncher.action.SearchCreatorConfig
+import com.madlauncher.action.SearchCreatorSession
+import com.madlauncher.action.SearchEntry
+import com.madlauncher.action.SearchLinkTemplate
+import com.madlauncher.action.SearchMode
+import com.madlauncher.action.SearchSource
+import com.madlauncher.action.SearchStatus
 import com.madlauncher.action.CalcParser
 import com.madlauncher.action.ContactInsertParser
 import com.madlauncher.action.DefaultCommandApps
@@ -77,6 +108,7 @@ import com.madlauncher.action.InstalledActionApp
 import com.madlauncher.action.ResolvedSearchApp
 import com.madlauncher.action.SearchInAppResult
 import com.madlauncher.action.SearchableAppDef
+import com.madlauncher.action.FriendlyApps
 import com.madlauncher.action.SearchableApps
 import com.madlauncher.action.NavIntents
 import com.madlauncher.action.WeatherLaunchGuard
@@ -104,7 +136,6 @@ import com.madlauncher.ui.settings.SettingsRoute
 import com.madlauncher.ui.WindowGeom
 import com.madlauncher.ui.dockHeightForSyncedIcon
 import com.madlauncher.ui.edgeThicknessForSyncedIcon
-import com.madlauncher.ui.openAppMenuOnHoldRelease
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -161,6 +192,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private set
     /** Apps that support in-app search (`:yt`, etc.); refreshed with [reloadLaunchableApps]. */
     var searchableApps by mutableStateOf<List<ResolvedSearchApp>>(emptyList())
+    var searchableReadyCount by mutableStateOf(0)
+        private set
+    var acceptedCommonPackages by mutableStateOf(store.acceptedCommonPackages)
         private set
     var loadingApps by mutableStateOf(true)
         private set
@@ -168,7 +202,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var drawerRecent by mutableStateOf<List<AppUsageTracker.DrawerRecentApp>>(emptyList())
         private set
     private var recentsRefreshJob: Job? = null
+    private var wallpaperPaletteJob: Job? = null
     private var recentsQueryJob: Job? = null
+    private var appsReloadJob: Job? = null
+    private var grantsObserved = false
     private val recentsIngestListener: (String) -> Unit = { pkg ->
         usageTracker.touchUsed(pkg)
         recentsRefreshJob?.cancel()
@@ -207,6 +244,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var persistentApps by mutableStateOf<List<PersistentApp>>(emptyList())
         private set
     var setupOpen by mutableStateOf(false)
+    var tourOpen by mutableStateOf(false)
+    var setupStep by mutableIntStateOf(0)
     private var setupOpenedByUser = false
 
     var notificationsOpen by mutableStateOf(false)
@@ -218,15 +257,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var quickSettingsOpen by mutableStateOf(false)
         private set
     var appDrawerOpen by mutableStateOf(false)
+    /** Eats the tap that would otherwise land on whatever was under Uninstall. */
+    var swallowPointer by mutableStateOf(false)
+        private set
     var actionBoxOpen by mutableStateOf(false)
+    var actionMenuOpen by mutableStateOf(false)
+    /** App-menu Search: the pill only, and the query goes to that app. */
+    var isolatedAppSearch by mutableStateOf(false)
+        private set
+    var actionTool by mutableStateOf<String?>(null)
         private set
     var eatActionEnter by mutableStateOf(false)
     var recentsOpen by mutableStateOf(false)
         private set
     var helpOpen by mutableStateOf(false)
     var commandPickerOpen by mutableStateOf(false)
+    /** Command-menu folder waiting for an app pick. Null while typing a command. */
+    var commandFolder by mutableStateOf<String?>(null)
+        private set
     var barrelRollGen by mutableStateOf(0)
     var settingsRoute by mutableStateOf<SettingsRoute?>(null)
+    /** Launcher settings live in their own task, so home back ignores this route. */
+    var settingsExternal by mutableStateOf(false)
     var commandEditId by mutableStateOf<CommandEditId?>(null)
         private set
     /** `+` picked Open app / Quick combo — Your Commands opens with this kind. */
@@ -235,6 +287,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var pendingYourCommandPhrase by mutableStateOf("")
         private set
     var pendingNewAppShortcut by mutableStateOf<LaunchableApp?>(null)
+        private set
+    /** Set when the pending app is a known short name (`yt`, `waze`) rather than a word the user types. */
+    var pendingCommonShortcut by mutableStateOf<com.madlauncher.action.CommonAppShortcut?>(null)
         private set
     var pendingNewAppRemaining by mutableStateOf(0)
         private set
@@ -265,15 +320,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
     var wallpaperPalette by mutableStateOf<WallpaperColorExtractor.WallpaperPalette?>(null)
+    var wallpaperThemePrompt by mutableStateOf(false)
         private set
+    private var pendingWallpaperSnapshot: WallpaperThemeWatch.Snapshot? = null
+    private var ownWallpaperApply = false
+    private var wallpaperCheckJob: Job? = null
+    private var wallpaperReceiver: BroadcastReceiver? = null
+    private var wallpaperColorsListener: Any? = null
 
     val settingsOpen: Boolean get() = settingsRoute != null
 
     val displayAppearance: AppearanceSettings
         get() = appearanceSettings
 
+    /** Floating shade windows are retired. Notifications show on MadGlance badges. */
     val useMadShadeWindows: Boolean
-        get() = appearanceSettings.experimentalMadWindows
+        get() = false
 
     val useHelpWindow: Boolean
         get() = appearanceSettings.experimentalHelpWindow
@@ -369,6 +431,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private set
     var searchScope by mutableStateOf<ResolvedSearchApp?>(null)
         private set
+    /** True when the chip is the agent's ask bang, not its search bang. */
+    var aiAskArmed by mutableStateOf(false)
+        private set
+    var bangScope by mutableStateOf<BangEntry?>(null)
+        private set
+
+    /** When set, the menu lists this bang's languages instead of the full bang list. */
+    var revealedFamily by mutableStateOf<BangEntry?>(null)
+        private set
+
+    /** The language or bang row the user last chose, so the menu can show it stayed selected. */
+    var searchPick by mutableStateOf<BangEntry?>(null)
+        private set
     var contacts by mutableStateOf<List<ContactEntry>>(emptyList())
         private set
     var contactsSyncing by mutableStateOf(false)
@@ -388,9 +463,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private set
     /** Space addon for a common-app shortcut (clock reminder, calendar event, camera ready). */
     var spaceAddon by mutableStateOf<SpaceAddon?>(null)
-        private set
-    /** Four-card How it works shown in the Action Box. */
-    var actionBoxHowToOpen by mutableStateOf(false)
         private set
     var spaceShortcutId by mutableStateOf<String?>(null)
         private set
@@ -444,6 +516,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private set
     var searchableSubmittingPkg by mutableStateOf<String?>(null)
         private set
+    var helpImproveSending by mutableStateOf(false)
+        private set
+    var helpImproveThanks by mutableStateOf(false)
+        private set
     var independentActionBox by mutableStateOf(false)
         private set
     var settingsFromActionBox by mutableStateOf(false)
@@ -454,6 +530,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         private set
     var customBangs by mutableStateOf(store.customBangs)
         private set
+    var bangMarks by mutableStateOf(store.bangMarks)
+        private set
+    var searchEntries by mutableStateOf(store.searchEntries)
+        private set
+    var chatEntries by mutableStateOf(store.chatEntries)
+        private set
+    var chatFromNotifications by mutableStateOf(store.chatFromNotifications)
+        private set
+    var searchCreator by mutableStateOf<com.madlauncher.action.SearchCreatorSession?>(null)
+        private set
+    var searchCreatorPaste by mutableStateOf("")
+        private set
+    var peopleHits by mutableStateOf<List<com.madlauncher.action.PeopleHit>>(emptyList())
+        private set
+    var personSheet by mutableStateOf<com.madlauncher.action.PersonActions?>(null)
+        private set
+    private var peopleJob: Job? = null
+    private var chatCallback: android.content.pm.LauncherApps.Callback? = null
     /** Bumped after [BangCatalog] finishes reading assets, so settings can redraw. */
     var bangCatalogRev by mutableStateOf(0)
         private set
@@ -859,14 +953,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     if (composeContact != null) "" else actionQuery.trim(),
                 )
             }
-            return CommandDetector.detect(actionQuery, skipUserShortcuts = calcMode)
+            return CommandDetector.detect(actionQuery, skipUserShortcuts = calcMode).let(LanguageCommandPack::forward)
         }
 
     val mockNotifs = listOf(
         LiveNotif("m1", "com.google.android.apps.messaging", "Messages", "New message from Alice", "Are you free this evening?", "2m ago", 5, "sms|alice", listOf("Are you free this evening?"), canInlineReply = true, category = Notification.CATEGORY_MESSAGE),
         LiveNotif("m2", "com.google.android.calendar", "Calendar", "Meeting reminder", "Standup in 15 minutes — Daily sync", "8m ago", 4, "cal|standup", listOf("Standup in 15 minutes — Daily sync"), category = Notification.CATEGORY_EVENT),
         LiveNotif("m3a", "org.telegram.messenger", "Telegram", "Bob", "Check out this MAD launcher!", "12m ago", 3, "telegram|bob", listOf("Hey", "Check out this MAD launcher!"), canInlineReply = true, category = Notification.CATEGORY_MESSAGE),
-        LiveNotif("m3b", "org.telegram.messenger", "Telegram", "Bob", "It has floating windows now", "11m ago", 3, "telegram|bob", listOf("Hey", "Check out this MAD launcher!", "It has floating windows now"), canInlineReply = true, category = Notification.CATEGORY_MESSAGE),
+        LiveNotif("m3b", "org.telegram.messenger", "Telegram", "Bob", "See you tonight", "11m ago", 3, "telegram|bob", listOf("Hey", "Check out this MAD launcher!", "See you tonight"), canInlineReply = true, category = Notification.CATEGORY_MESSAGE),
         LiveNotif("m4", "com.github.android", "GitHub", "CI passed", "mad-launcher #142", "1h ago", 2, "github|ci", listOf("mad-launcher #142"), category = Notification.CATEGORY_STATUS),
         LiveNotif("m5", "com.google.android.gm", "Gmail", "Deploy ready", "Release notes attached", "2h ago", 1, "gmail|deploy", listOf("Release notes attached"), category = Notification.CATEGORY_EMAIL),
         LiveNotif("m6", "com.android.systemui", "System UI", "Virtual SD card", "For storing photos and media", "Now", 6, "sys|sdcard", listOf("Virtual SD card"), ongoing = true, category = Notification.CATEGORY_SYSTEM),
@@ -911,7 +1005,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 .distinctBy { it.conversationId }
         }
 
-    /** App label for the per-app notifications floating window title. */
+    /** App label for notifications filtered to one app. */
     val binderFilterAppName: String?
         get() {
             val pkg = binderFilter ?: return null
@@ -996,6 +1090,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val persistentTracker = PersistentAppsTracker(application)
 
+    private val remoteAppearance: (AppearanceSettings) -> Unit = { incoming ->
+        if (incoming != appearanceSettings) {
+            appearanceSettings = incoming
+            appearanceDraft = incoming
+            com.madlauncher.ui.BangSearchMarks.shown = incoming.showSearchMarks
+            appearanceEpoch++
+        }
+    }
+
     init {
         IconStyleStore.addListener(iconStyleListener)
         if (com.madlauncher.BuildConfig.ACTION_BOX_APP) {
@@ -1004,8 +1107,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         CommandAliases.replaceExtras(userAliases)
         CommandAliases.replaceDisabledBuiltIns(disabledBuiltInAliases)
+        CommonAppShortcuts.replaceDisabled(store.disabledCommonPhrases)
         UserShortcuts.replace(userShortcuts)
+        migrateLocalizedBangKeywords()
         offlineCatalog = OfflinePack.catalog(getApplication())
+        // Drop legacy ML Kit offline translate module if it was enabled.
+        if ("translate" in offlineModules) saveOfflineModules(offlineModules)
         applyOfflineModules()
         viewModelScope.launch(Dispatchers.IO) {
             val text = runCatching {
@@ -1014,19 +1121,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     .use { it.readText() }
             }.getOrDefault("")
             BangCatalog.load(text)
-            withContext(Dispatchers.Main) { bangCatalogRev++ }
+            com.madlauncher.action.EmptySearchLinks.load(getApplication())
+            runCatching { com.madlauncher.action.EmptySearchLinks.refresh(getApplication()) }
+            withContext(Dispatchers.Main) {
+                bangCatalogRev++
+                refreshBangSearchMarks()
+            }
         }
         refreshGrants()
         if (!com.madlauncher.BuildConfig.ACTION_BOX_APP) {
             migrateBuiltInWidgets()
             ensureDefaultGlanceWidget()
+            registerChatShortcuts()
+            ensureChatPeopleSearch()
+            viewModelScope.launch(Dispatchers.IO) { reloadChats() }
             recoverOffGridHomeItems()
             applyAppearance(appearanceSettings, persist = false)
             AppearanceBridge.update(appearanceSettings)
-            refreshWallpaperPalette()
+            AppearanceBridge.addListener(remoteAppearance)
+            clearStyleSheetReview()
+            if (appearanceSettings.experimentalWidgetBadges && GlanceElements.UNREAD !in glanceSettings.enabled) {
+                patchGlance { it.copy(enabled = it.enabled + GlanceElements.UNREAD) }
+            }
+            wallpaperPalette = WallpaperColorExtractor.decodeStored(store.appliedWallpaperPalette)
+            startWallpaperWatch()
+            scheduleWallpaperCheck()
             refreshClock()
-            syncAtPackages()
-            refreshPlatformProfile()
             viewModelScope.launch {
                 while (isActive) {
                     refreshClock()
@@ -1035,6 +1155,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     delay(wait)
                 }
             }
+            weatherLabel = WeatherFetcher.cachedLabel(getApplication()) ?: weatherLabel
             viewModelScope.launch {
                 delay(800)
                 refreshNews()
@@ -1062,10 +1183,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             reloadLaunchableApps()
         }
         viewModelScope.launch {
-            AppsReloadBus.tick.debounce(300).collect {
+            // Coalesce install/update storms; Clear-all used to restart icon loads every ~300ms.
+            AppsReloadBus.tick.debounce(1_200).collect {
                 reloadLaunchableApps()
-                // Package install/update/uninstall — re-probe Action Box + launcher capabilities.
-                refreshPlatformProfile()
             }
         }
         val shortcutListener = {
@@ -1196,8 +1316,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshGrants() {
         val ctx = getApplication<Application>()
+        val previous = grants
         grants = PermissionChecker.snapshot(ctx)
         contactsAllowed = grants.contacts
+        val first = !grantsObserved
+        grantsObserved = true
         if (!com.madlauncher.BuildConfig.ACTION_BOX_APP) {
             SmsInboxMonitor.start(ctx)
         }
@@ -1205,43 +1328,42 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             setupOpen = false
         } else if (com.madlauncher.LauncherWindowDismiss.shouldPreserve() && setupOpen) {
             // Stay on screen while the user is in a grant / battery dialog.
+        } else if (!appearanceSettings.homeStyleChosen && !store.setupDismissed &&
+            !com.madlauncher.platform.MadOsRuntime.isMadOs(ctx)
+        ) {
+            setupOpen = true
         } else if (!store.setupDismissed && !grants.requiredDone && !com.madlauncher.platform.MadOsRuntime.isMadOs(ctx)) {
             setupOpen = true
-        } else if ((grants.requiredDone && !setupOpenedByUser) ||
-            com.madlauncher.platform.MadOsRuntime.isMadOs(ctx)
+        } else if (!setupOpenedByUser && (
+                grants.requiredDone || com.madlauncher.platform.MadOsRuntime.isMadOs(ctx)
+                )
         ) {
             setupOpen = false
         }
-        if (!com.madlauncher.BuildConfig.ACTION_BOX_APP) {
+        if (!setupOpen && !tourOpen && store.setupDismissed && !store.tourSeen && !independentActionBox &&
+            !com.madlauncher.BuildConfig.ACTION_BOX_APP
+        ) {
+            tourOpen = true
+        }
+        if (com.madlauncher.BuildConfig.ACTION_BOX_APP) return
+        val locationTurnedOn = !previous.location && grants.location
+        if (first || locationTurnedOn) {
             refreshWeather()
             if (grants.location) refreshNewsProviders()
         }
-        reloadLaunchableApps()
-        refreshPlatformProfile()
+        // Cold start probes once, after the app list is warm. Later grant changes probe alone.
+        if (!first && previous != grants) refreshPlatformProfile()
     }
 
-    fun featureStatus(feature: PlatformFeature): FeatureStatus = when (feature) {
-        PlatformFeature.ACTIONBOX_SOCIAL_DM ->
-            socialBrowserStatus(SocialBrowserApps.BrowserCommand.MSG)
-        PlatformFeature.ACTIONBOX_TRUTH_POST ->
-            socialBrowserStatus(SocialBrowserApps.BrowserCommand.POST)
-        PlatformFeature.ACTIONBOX_META_SOCIAL -> {
-            val probed = platformProfile.status(feature)
-            if (probed == FeatureStatus.NOT_INSTALLED) probed
-            else socialBrowserStatus(SocialBrowserApps.BrowserCommand.POST)
-        }
-        else -> platformProfile.status(feature)
+    /** Home came forward. Grants and recents only — not a package rescan. */
+    fun onHomeResume() {
+        refreshGrants()
+        // Light refresh: Overview Clear all must not wait on multi-day UsageEvents.
+        refreshSystemRecents(heavy = false)
+        onHostResume()
     }
 
-    private fun socialBrowserStatus(command: SocialBrowserApps.BrowserCommand): FeatureStatus =
-        if (SocialBrowserApps.socialApps.any { app ->
-                SocialBrowserApps.allowsApp(app, socialBrowserMode(app.id), command)
-            }
-        ) {
-            FeatureStatus.DEGRADED
-        } else {
-            FeatureStatus.UNAVAILABLE
-        }
+    fun featureStatus(feature: PlatformFeature): FeatureStatus = platformProfile.status(feature)
 
     fun isFeatureEnabled(feature: PlatformFeature): Boolean = platformProfile.isEnabled(feature)
 
@@ -1256,11 +1378,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             platformProbing = true
             try {
                 val ctx = getApplication<Application>()
-                val family = PlatformDetector.detect(ctx)
-                val profile = PlatformProber.probe(ctx, family, recheckDelayMs)
+                val probed = withContext(Dispatchers.IO) {
+                    val family = PlatformDetector.detect(ctx)
+                    val profile = PlatformProber.probe(ctx, family, recheckDelayMs)
+                    Triple(family, profile, DeviceOsInfo.capture(ctx))
+                }
+                val (family, profile, device) = probed
                 platformProfile = profile
                 PlatformBridge.update(profile)
-                deviceOsInfo = DeviceOsInfo.capture(ctx)
+                deviceOsInfo = device
                 store.savePlatformCapabilities(
                     family = family.name,
                     caps = profile.capabilities.mapKeys { it.key.name }.mapValues { it.value.name },
@@ -1391,59 +1517,208 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun skipCompatibilityReport() {
         store.compatibilityReportSubmitted = true
         compatibilityReportSubmitted = true
-        showToast("You can send a report anytime from Current software limitations or Setup")
+        showToast("Report skipped")
     }
 
+    @Volatile
+    private var appsReloadQueued = false
+
     fun reloadLaunchableApps() {
-        viewModelScope.launch {
-            loadingApps = apps.isEmpty()
-            try {
-                actionApps.invalidate()
-                apps = appsRepo.loadLaunchableApps()
-                searchableApps = withContext(Dispatchers.IO) {
-                    runCatching { SearchableApps.resolveAll(getApplication(), apps) }
-                        .getOrDefault(emptyList())
+        // Never cancel a mid-flight icon load — Clear-all package storms used to restart
+        // loadLaunchableApps for 30s+ and blank every home icon. Queue one follow-up instead.
+        if (appsReloadJob?.isActive == true) {
+            appsReloadQueued = true
+            return
+        }
+        val job = viewModelScope.launch {
+            val self = coroutineContext[Job]
+            do {
+                appsReloadQueued = false
+                val cold = apps.isEmpty()
+                var showedCache = false
+                if (cold) {
+                    val cached = withContext(Dispatchers.IO) { appsRepo.loadCachedApps() }
+                    if (isActive && apps.isEmpty() && cached.isNotEmpty()) {
+                        apps = cached
+                        showedCache = true
+                        loadingApps = false
+                        restoreRecentsFromStore()
+                    } else if (apps.isEmpty()) {
+                        loadingApps = true
+                    }
                 }
-                restoreRecentsFromStore()
-                refreshSystemRecents()
-            } finally {
-                loadingApps = false
-            }
-            syncAtPackages()
-            migrateDockDefaults()
-            refreshFrequentApps()
-            refreshNewsProviders()
+                try {
+                    val ctx = getApplication<Application>()
+                    val previousApps = apps
+                    val list = withContext(Dispatchers.IO) {
+                        if (!isActive) return@withContext null
+                        appsRepo.loadLaunchableApps()
+                    } ?: return@launch
+                    if (!isActive) return@launch
+                    val reused = if (showedCache) list else reuseLaunchableApps(previousApps, list)
+                    if (reused !== apps) apps = reused
+                    if (appsReloadJob === self) loadingApps = false
+                    restoreRecentsFromStore()
+                    withContext(Dispatchers.IO) {
+                        if (!isActive) return@withContext
+                        runCatching { appsRepo.saveAppCache(list) }
+                        actionApps.invalidate()
+                        actionApps.warm()
+                        val usage = store.appLaunchStats
+                        val resolved = runCatching {
+                            SearchableApps.resolveAll(ctx, list) { pkg -> usage[pkg]?.count ?: 0 }
+                        }.getOrDefault(emptyList())
+                        val ready = AppSpaceCapability.partition(ctx, list, resolved, ctx.packageName).first.size
+                        runCatching { MessagingAppRegistry.refresh(ctx, actionApps) }
+                        if (grants.readSms) runCatching { SmsInboxMonitor.refresh(ctx) }
+                        withContext(Dispatchers.Main) {
+                            if (!isActive || appsReloadJob !== self) return@withContext
+                            searchableApps = resolved
+                            searchableReadyCount = ready
+                        }
+                    }
+                    if (!isActive || appsReloadJob !== self) return@launch
+                    refreshSystemRecents(heavy = !cold)
+                    migrateDockDefaults()
+                    refreshFrequentApps()
+                    refreshNewsProviders()
+                    pruneUninstalledApps()
+                    syncCategoryAliases()
+                    refreshBangSearchMarks()
+                    noteNewAppsOnHome()
+                    syncHomeStyle()
+                    refreshPlatformProfile()
+                } finally {
+                    if (appsReloadJob === self) loadingApps = false
+                }
+            } while (appsReloadQueued && isActive)
+        }
+        appsReloadJob = job
+    }
+
+    /** Keep the same icon instances when the home grid did not change. */
+    private fun reuseLaunchableApps(
+        previous: List<LaunchableApp>,
+        loaded: List<LaunchableApp>,
+    ): List<LaunchableApp> {
+        if (previous.size == loaded.size &&
+            previous.zip(loaded).all { (old, fresh) -> old.id == fresh.id && old.label == fresh.label }
+        ) {
+            return previous
+        }
+        val byId = previous.associateBy { it.id }
+        return loaded.map { fresh ->
+            val old = byId[fresh.id]
+            if (old != null && old.label == fresh.label && old.icon != null) old else fresh
         }
     }
 
     private fun restoreRecentsFromStore() {
         if (recents.isNotEmpty()) return
         val byId = apps.associateBy { it.id }
-        store.recentAppIds.mapNotNull { byId[it] }.forEach { recents.add(it) }
+        val hidden = store.dismissedRecentPackages
+        store.recentAppIds.mapNotNull { byId[it] }
+            .filter { it.packageName !in hidden }
+            .forEach { recents.add(it) }
     }
 
-    fun refreshSystemRecents() {
+    fun refreshSystemRecents(heavy: Boolean = true) {
         hasUsageAccess = usageTracker.hasUsageAccess()
         val recentsPool = apps.toList().ifEmpty { drawerApps }
         val drawerPool = drawerApps
         if (recentsPool.isEmpty() && drawerPool.isEmpty()) return
         recentsQueryJob?.cancel()
-        recentsQueryJob = viewModelScope.launch(Dispatchers.IO) {
-            val next = if (recentsPool.isEmpty()) emptyList() else usageTracker.recents(recentsPool)
-            val drawer = usageTracker.drawerRecentRow(next, drawerPool.ifEmpty { recentsPool })
+        val job = viewModelScope.launch(Dispatchers.IO) {
+            val self = coroutineContext[Job]
+            val next = if (recentsPool.isEmpty()) {
+                emptyList()
+            } else {
+                usageTracker.recents(recentsPool, heavy = heavy)
+            }
+            val drawer = usageTracker.drawerRecentRow(
+                next,
+                drawerPool.ifEmpty { recentsPool },
+                heavy = heavy,
+            )
             withContext(Dispatchers.Main) {
-                recents.clear()
-                recents.addAll(next)
-                store.recentAppIds = recents.map { it.id }
+                applyVisibleRecents(next)
                 drawerRecent = drawer
+            }
+            // Catch up usage history after the UI is back — not on the Clear-all critical path.
+            if (!heavy) {
+                delay(1_200L)
+                if (recentsQueryJob !== self || !isActive) return@launch
+                val deep = if (recentsPool.isEmpty()) {
+                    emptyList()
+                } else {
+                    usageTracker.recents(recentsPool, heavy = true)
+                }
+                val deepDrawer = usageTracker.drawerRecentRow(
+                    deep,
+                    drawerPool.ifEmpty { recentsPool },
+                    heavy = true,
+                )
+                withContext(Dispatchers.Main) {
+                    if (recentsQueryJob !== self) return@withContext
+                    applyVisibleRecents(deep)
+                    drawerRecent = deepDrawer
+                }
+            }
+        }
+        recentsQueryJob = job
+    }
+
+    override fun onCleared() {
+        AppearanceBridge.removeListener(remoteAppearance)
+        IconStyleStore.removeListener(iconStyleListener)
+        RecentsIngest.removeListener(recentsIngestListener)
+        stopWallpaperWatch()
+        chatCallback?.let { callback ->
+            runCatching { getApplication<Application>().getSystemService(android.content.pm.LauncherApps::class.java)?.unregisterCallback(callback) }
+        }
+        super.onCleared()
+    }
+
+    private fun applyVisibleRecents(next: List<LaunchableApp>) {
+        val hidden = store.dismissedRecentPackages
+        val visible = if (hidden.isEmpty()) next else next.filter { it.packageName !in hidden }
+        recents.clear()
+        recents.addAll(visible)
+        store.recentAppIds = recents.map { it.id }
+    }
+
+    fun dismissRecent(app: LaunchableApp) {
+        val pkg = app.packageName
+        if (pkg.isBlank()) return
+        store.dismissedRecentPackages = store.dismissedRecentPackages + pkg
+        recents.removeAll { it.packageName == pkg }
+        store.recentAppIds = recents.map { it.id }
+        val label = app.label
+        viewModelScope.launch(Dispatchers.Main) {
+            val outcome = RecentTaskDismisser.dismiss(getApplication(), pkg, label)
+            if (outcome == RecentTaskDismisser.Outcome.UNAVAILABLE) {
+                showToast(overlayString(R.string.recents_dismiss_unavailable))
             }
         }
     }
 
-    override fun onCleared() {
-        IconStyleStore.removeListener(iconStyleListener)
-        RecentsIngest.removeListener(recentsIngestListener)
-        super.onCleared()
+    fun dismissAllRecents() {
+        val apps = recents.map { it.packageName to it.label }
+        store.dismissedRecentPackages = store.dismissedRecentPackages + apps.map { it.first }
+        recents.clear()
+        store.recentAppIds = emptyList()
+        viewModelScope.launch(Dispatchers.Main) {
+            val outcome = RecentTaskDismisser.dismissAll(getApplication(), apps)
+            if (outcome == RecentTaskDismisser.Outcome.UNAVAILABLE) {
+                showToast(overlayString(R.string.recents_dismiss_unavailable))
+            }
+        }
+    }
+
+    private fun undismissRecent(packageName: String) {
+        val current = store.dismissedRecentPackages
+        if (packageName !in current) return
+        store.dismissedRecentPackages = current - packageName
     }
 
     private fun initialHomeIndex(): Int {
@@ -1467,7 +1742,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         store.homePageId = pageId
         val idx = homePages.indexOfFirst { it.id == pageId }
         if (idx >= 0) homePageIndex = idx
-        showToast("Home page set")
+        showToast(overlayString(R.string.home_screen_set))
     }
 
     fun designatedHomeIndex(): Int {
@@ -1483,13 +1758,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         setupOpen = false
         CommandAliases.replaceExtras(userAliases)
         CommandAliases.replaceDisabledBuiltIns(disabledBuiltInAliases)
+        CommonAppShortcuts.replaceDisabled(store.disabledCommonPhrases)
         UserShortcuts.replace(userShortcuts)
     }
 
     fun openActionBoxSettings() {
-        settingsFromActionBox = true
-        settingsRoute = SettingsRoute.ACTION_BOX_COMMANDS
-        noteAbsOpened()
+        val ctx = getApplication<Application>()
+        ctx.startActivity(
+            Intent(ctx, com.madlauncher.ActionBoxSettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+        closeActionBox()
     }
 
     fun addCommandAlias(target: AliasTarget, phrase: String) {
@@ -1566,29 +1845,155 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return null
     }
 
-    /** First ABS open snapshots installed apps. Later opens prompt for newly installed ones. */
-    fun noteAbsOpened() {
-        if (loadingApps) return
+    private var launcherAtHome = false
+    private var newAppsJob: Job? = null
+
+    /**
+     * Home screen became visible. The first visit only records installed apps.
+     * Later visits offer a short name for a known app, or a 2–3 letter word for any other new app.
+     */
+    fun noteNewAppsOnHome() {
+        if (com.madlauncher.BuildConfig.ACTION_BOX_APP) return
+        if (!launcherAtHome || loadingApps) return
+        if (settingsRoute != null && !settingsExternal) return
         if (pendingNewAppShortcut != null) return
+        val facts = actionApps.peekPackageFacts()
+        if (facts != null) {
+            applyNewApps(facts)
+            return
+        }
+        if (newAppsJob?.isActive == true) return
+        newAppsJob = viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) { actionApps.packageFacts() }
+            if (!isActive || !launcherAtHome) return@launch
+            applyNewApps(loaded)
+        }
+    }
+
+    private fun applyNewApps(facts: Map<String, ActionApps.PackageFact>) {
+        if ((settingsRoute != null && !settingsExternal) || pendingNewAppShortcut != null) return
         val self = getApplication<Application>().packageName
         val current = apps.filterNot { it.packageName.equals(self, ignoreCase = true) }
             .distinctBy { it.packageName }
-        val currentPkgs = current.map { it.packageName }.toSet()
-        val known = store.knownAbsPackages
-        if (known.isEmpty()) {
-            store.knownAbsPackages = currentPkgs
+        val commonIds = CommonAppShortcuts.catalog.flatMap { item ->
+            item.packages.map { it to item.id }
+        }.toMap()
+        val previouslyKnown = store.knownAbsPackages
+        val placedByPackage = current.associate { app ->
+            val fact = facts[app.packageName]
+            app.packageName to ActionApps.placedKinds(
+                app.label,
+                app.packageName,
+                fact?.category ?: android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED,
+                fact?.game == true,
+            )
+        }
+        fileFuturePlacedApps(previouslyKnown, placedByPackage)
+        syncCategoryAliases(facts)
+        val recognized = placedByPackage.filterValues { it.isNotEmpty() }.keys
+        val plan = NewAppPrompts.plan(
+            currentPackages = current.map { it.packageName },
+            known = store.knownAbsPackages,
+            skipped = store.skippedAbsNewApps,
+            shortcutPackages = userShortcuts.map { it.packageName }.toSet(),
+            commonIdByPackage = commonIds,
+            recognizedPackages = recognized,
+        )
+        val learned = plan.markKnown + plan.prompts.map { it.packageName }
+        if (plan.snapshotAll || learned.isNotEmpty()) {
+            store.knownAbsPackages = store.knownAbsPackages + learned
+        }
+        pendingNewAppQueue = emptyList()
+        pendingNewAppShortcut = null
+        pendingNewAppRemaining = 0
+    }
+
+    /** Full label (`Perplexity - Ask Anything`) or the saved product word (`perplexity`). */
+    private fun categoryAppForQuery(raw: String): LaunchableApp? {
+        val q = raw.trim()
+        if (q.isEmpty()) return null
+        apps.filter { it.label.equals(q, ignoreCase = true) }.singleOrNull()?.let { return it }
+        if (q.any { it.isWhitespace() }) return null
+        val pkg = store.categoryAliasWords.firstNotNullOfOrNull { line ->
+            val parts = line.split('\t')
+            if (parts.size == 2 && parts[1].equals(q, ignoreCase = true)) parts[0] else null
+        } ?: return null
+        return apps.firstOrNull { it.packageName == pkg }
+    }
+
+    /** A recognized app gets one typed word when the catalog does not already have it. */
+    private fun syncCategoryAliases() {
+        val facts = actionApps.peekPackageFacts()
+        if (facts != null) {
+            syncCategoryAliases(facts)
             return
         }
-        val skipped = store.skippedAbsNewApps
-        val covered = userShortcuts.map { it.packageName }.toSet() +
-            CommonAppShortcuts.catalog.flatMap { it.packages }
-        val fresh = current.filter { app ->
-            app.packageName !in known &&
-                app.packageName !in skipped &&
-                app.packageName !in covered
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) { actionApps.packageFacts() }
+            if (isActive) syncCategoryAliases(loaded)
         }
-        pendingNewAppQueue = fresh
-        showNextNewAppShortcut()
+    }
+
+    private fun syncCategoryAliases(facts: Map<String, ActionApps.PackageFact>) {
+        val installed = apps.map { it.packageName }.toSet()
+        val kept = store.categoryAliasWords.filter { it.substringBefore('\t') in installed }.toMutableSet()
+        val used = mutableSetOf<String>()
+        CommonAppShortcuts.allPhrases().forEach { used.add(it.lowercase()) }
+        UserShortcuts.allPhrases().forEach { used.add(it.lowercase()) }
+        kept.forEach { line -> used.add(line.substringAfter('\t').lowercase()) }
+        for (app in apps) {
+            if (kept.any { it.startsWith("${app.packageName}\t") }) continue
+            val fact = facts[app.packageName]
+            val kinds = ActionApps.placedKinds(
+                app.label,
+                app.packageName,
+                fact?.category ?: android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED,
+                fact?.game == true,
+            )
+            if (kinds.isEmpty()) continue
+            val word = CategoryAlias.word(app.label) ?: continue
+            if (word in used) continue
+            val phrases = CommonAppShortcuts.byPackage(app.packageName)?.phrases.orEmpty()
+            if (phrases.any { it.equals(word, ignoreCase = true) }) continue
+            kept.add("${app.packageName}\t$word")
+            used.add(word)
+        }
+        if (kept != store.categoryAliasWords) store.categoryAliasWords = kept
+    }
+
+    /** A later install is filed into the command it matches. The first home visit only snapshots. */
+    private fun fileFuturePlacedApps(
+        previouslyKnown: Set<String>,
+        placedByPackage: Map<String, Set<ActionAppKind>>,
+    ) {
+        if (previouslyKnown.isEmpty()) return
+        var changed = false
+        for ((pkg, kinds) in placedByPackage) {
+            if (pkg in previouslyKnown || kinds.isEmpty()) continue
+            for (kind in kinds) {
+                if (pkg in store.commandHidden(kind.name)) continue
+                val extra = store.commandExtra(kind.name)
+                if (pkg in extra) continue
+                store.setCommandExtra(kind.name, extra + pkg)
+                changed = true
+            }
+        }
+        if (changed) actionBoxCommandsRev++
+    }
+
+    fun acceptCommonNewApp() {
+        val app = pendingNewAppShortcut ?: return
+        val common = pendingCommonShortcut ?: return
+        val phrases = common.phrases.map { it.lowercase() }.toSet()
+        val next = store.disabledCommonPhrases - phrases
+        store.disabledCommonPhrases = next
+        CommonAppShortcuts.replaceDisabled(next)
+        store.knownAbsPackages = store.knownAbsPackages + app.packageName
+        acceptedCommonPackages = store.acceptedCommonPackages + app.packageName
+        store.acceptedCommonPackages = acceptedCommonPackages
+        val word = common.phrases.minBy { it.length }
+        showToast(overlayString(R.string.action_box_command_added, word))
+        advanceNewAppQueue(app.packageName)
     }
 
     fun absShortcutSuggestions(app: LaunchableApp): List<String> =
@@ -1624,20 +2029,152 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun skipNewAppShortcut() {
         val app = pendingNewAppShortcut ?: return
+        pendingCommonShortcut?.let { disableCommonPhrases(it) }
         store.skippedAbsNewApps = store.skippedAbsNewApps + app.packageName
         store.knownAbsPackages = store.knownAbsPackages + app.packageName
         advanceNewAppQueue(app.packageName)
     }
 
     fun skipAllNewAppShortcuts() {
+        pendingNewAppQueue.mapNotNull { CommonAppShortcuts.byPackage(it.packageName) }
+            .forEach { disableCommonPhrases(it) }
         val pkgs = pendingNewAppQueue.map { it.packageName }.toSet()
         store.skippedAbsNewApps = store.skippedAbsNewApps + pkgs
         store.knownAbsPackages = store.knownAbsPackages + pkgs
         pendingNewAppQueue = emptyList()
         pendingNewAppShortcut = null
+        pendingCommonShortcut = null
         pendingNewAppRemaining = 0
         newAppShortcutDraft = ""
         newAppShortcutError = null
+    }
+
+    private fun disableCommonPhrases(shortcut: com.madlauncher.action.CommonAppShortcut) {
+        val next = store.disabledCommonPhrases + shortcut.phrases.map { it.lowercase() }
+        store.disabledCommonPhrases = next
+        CommonAppShortcuts.replaceDisabled(next)
+    }
+
+    /** Drop a home-prompt short name from Your commands. The app still opens by its name. */
+    fun forgetDetectedShortcut(shortcutId: String) {
+        val shortcut = CommonAppShortcuts.byId(shortcutId) ?: return
+        disableCommonPhrases(shortcut)
+        val drop = shortcut.packages.toSet()
+        acceptedCommonPackages = acceptedCommonPackages - drop
+        store.acceptedCommonPackages = acceptedCommonPackages
+        actionBoxCommandsRev++
+    }
+
+    /**
+     * Localized bangs (e.g. !יד2) become English from the site/package (!yad2).
+     * Users can still type another language in Search Creator themselves.
+     */
+    private fun migrateLocalizedBangKeywords() {
+        fun sameSearch(a: String, b: String): Boolean {
+            if (a.isBlank() || b.isBlank()) return false
+            return a.replace("{query}", "").replace("{{{s}}}", "").replace("{q}", "") ==
+                b.replace("{query}", "").replace("{{{s}}}", "").replace("{q}", "")
+        }
+        fun linkedEntry(bang: CustomBang): SearchEntry? {
+            val pkg = bang.packageName
+            if (pkg.isNotBlank()) {
+                searchEntries.firstOrNull { it.owns(pkg) || it.packageName == pkg }?.let { return it }
+            }
+            return searchEntries.firstOrNull { sameSearch(it.template, bang.searchUrl) }
+        }
+
+        val taken = searchEntries.map { it.keyword }.filter { it.isNotBlank() }.toMutableSet()
+        var entriesChanged = false
+        val nextEntries = searchEntries.map { entry ->
+            if (entry.keyword.isBlank() || SearchLinkTemplate.isEnglishBang(entry.keyword)) return@map entry
+            taken.remove(entry.keyword)
+            val english = SearchLinkTemplate.suggestKeyword(
+                entry.appLabel,
+                taken,
+                packageName = entry.packageName,
+                templateUrl = entry.template,
+            )
+            taken.add(english)
+            entriesChanged = true
+            entry.copy(keyword = english)
+        }
+        if (entriesChanged) {
+            searchEntries = nextEntries
+            store.searchEntries = nextEntries
+        }
+        var bangsChanged = false
+        val nextBangs = customBangs.map { bang ->
+            val entry = linkedEntry(bang)
+            val fromEntry = entry?.keyword?.takeIf { SearchLinkTemplate.isEnglishBang(it) }
+            when {
+                // Prefer the search-entry bang when this custom row is the same search.
+                fromEntry != null && bang.phrase != fromEntry -> {
+                    bangsChanged = true
+                    bang.copy(id = fromEntry, phrase = fromEntry, packageName = bang.packageName.ifBlank { entry!!.packageName })
+                }
+                bang.phrase.isBlank() || SearchLinkTemplate.isEnglishBang(bang.phrase) -> bang
+                else -> {
+                    val english = fromEntry ?: SearchLinkTemplate.suggestKeyword(
+                        bang.phrase,
+                        taken,
+                        packageName = bang.packageName.ifBlank { entry?.packageName.orEmpty() },
+                        templateUrl = bang.searchUrl.ifBlank { entry?.template.orEmpty() },
+                    )
+                    taken.add(english)
+                    bangsChanged = true
+                    bang.copy(id = english, phrase = english)
+                }
+            }
+        }.distinctBy { it.phrase.lowercase() }
+        if (bangsChanged) persistCustomBangs(nextBangs)
+        if (entriesChanged || bangsChanged) refreshBangSearchMarks()
+    }
+
+    /** An uninstalled app leaves Your commands, ! targets, command lists, and its short name. */
+    private fun pruneUninstalledApps() {
+        if (apps.isEmpty()) return
+        fun stillInstalled(pkg: String) = apps.any { it.packageName.equals(pkg, ignoreCase = true) }
+        val keptShortcuts = userShortcuts.filter { stillInstalled(it.packageName) }
+        if (keptShortcuts.size != userShortcuts.size) persistUserShortcuts(keptShortcuts)
+        val keptBangs = customBangs.filter { bang ->
+            bang.packageName.isBlank() || stillInstalled(bang.packageName)
+        }
+        if (keptBangs.size != customBangs.size) persistCustomBangs(keptBangs)
+        val known = store.knownAbsPackages
+        val oldAccepted = acceptedCommonPackages
+        val gone = known.filterNot { stillInstalled(it) }.toSet()
+        if (gone.isNotEmpty()) {
+            store.knownAbsPackages = known - gone
+            store.skippedAbsNewApps = store.skippedAbsNewApps - gone
+        }
+        val keptAccepted = oldAccepted.filter { stillInstalled(it) }.toSet()
+        if (keptAccepted.size != oldAccepted.size) {
+            acceptedCommonPackages = keptAccepted
+            store.acceptedCommonPackages = keptAccepted
+        }
+        val previouslyHad = known + oldAccepted
+        CommonAppShortcuts.catalog.forEach { shortcut ->
+            val had = shortcut.packages.any { it in previouslyHad }
+            val remains = shortcut.packages.any { stillInstalled(it) }
+            if (had && !remains) disableCommonPhrases(shortcut)
+        }
+        ActionAppKind.entries.forEach { kind ->
+            val name = kind.name
+            val extra = store.commandExtra(name)
+            val extraLeft = extra.filter { stillInstalled(it) }
+            if (extraLeft.size != extra.size) store.setCommandExtra(name, extraLeft)
+            val hidden = store.commandHidden(name)
+            val hiddenLeft = hidden.filter { stillInstalled(it) }.toSet()
+            if (hiddenLeft.size != hidden.size) store.setCommandHidden(name, hiddenLeft)
+            val order = store.commandOrder(name)
+            val orderLeft = order.filter { stillInstalled(it) }
+            if (orderLeft.size != order.size) store.setCommandOrder(name, orderLeft)
+            val preferred = store.commandPreferred(name)
+            if (preferred != null && !stillInstalled(preferred)) {
+                store.setCommandPreferred(name, null)
+            }
+        }
+        if (gone.isNotEmpty()) actionBoxCommandsRev++
     }
 
     private fun advanceNewAppQueue(donePkg: String) {
@@ -1648,6 +2185,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun showNextNewAppShortcut() {
         val next = pendingNewAppQueue.firstOrNull()
         pendingNewAppShortcut = next
+        pendingCommonShortcut = next?.let { CommonAppShortcuts.byPackage(it.packageName) }
         pendingNewAppRemaining = pendingNewAppQueue.size
         newAppShortcutError = null
         newAppShortcutDraft = next?.let { absShortcutSuggestions(it).firstOrNull() }.orEmpty()
@@ -1843,9 +2381,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private val reservedSlashCommands = setOf("/ss", "/ls", "/abs", "/s", "/n", "/t", "/g", "/c", "/r", "/h", "/a")
 
-    fun openSetup() {
+    fun openSetup(step: Int = 0) {
         setupOpenedByUser = true
+        tourOpen = false
+        setupStep = step
         setupOpen = true
+    }
+
+    /** Permissions list inside the wizard, not the picture tour. */
+    fun openPermissionsSetup() = openSetup(step = 1)
+
+    /** Picture tour only. Does not reopen the permission steps. */
+    fun openTour() {
+        setupOpen = false
+        tourOpen = true
+    }
+
+    fun finishTour() {
+        store.tourSeen = true
+        tourOpen = false
+    }
+
+    /** Leave the picture tour and continue with permissions. */
+    fun leaveTourForSetup() {
+        store.tourSeen = true
+        setupStep = 1
+    }
+
+    /** Extras → run the setup wizard from the first step. */
+    fun replaySetup() {
+        store.setupDismissed = false
+        openSetup()
     }
 
     fun closeSetup() {
@@ -1856,6 +2422,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         store.setupDismissed = true
         setupOpen = false
         setupOpenedByUser = false
+        setupStep = 0
+    }
+
+    fun finishSetup() {
+        if (!appearanceSettings.homeStyleChosen) {
+            applyHomeStyle(appearanceSettings.homeStyle)
+        }
+        store.tourSeen = true
+        skipSetup()
     }
 
     fun openFromOverlay(panel: String) {
@@ -1863,30 +2438,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             homePressed()
             return
         }
-        if (!appearanceSettings.experimentalMadWindows) {
-            openStockShade(panel)
+        if (panel == "setup") {
+            openSetup()
             return
         }
-        recentsOpen = false
-        appDrawerOpen = false
-        when (panel) {
-            "notifications" -> {
-                quickSettingsOpen = false
-                systemNotifDropdownOpen = false
-                binderFilter = null
-                notifPane = NotifPane.Messages
-                notificationsOpen = true
-            }
-            "quicksettings" -> {
-                notificationsOpen = false
-                systemNotifDropdownOpen = false
-                quickSettingsOpen = true
-                refreshQsStates()
-            }
-            "systemnotifs", "systemapps" -> openSystemNotifShade()
-            "setup" -> openSetup()
-            "home" -> homePressed()
-        }
+        openStockShade(panel)
     }
 
     private fun openStockShade(panel: String) {
@@ -1895,37 +2451,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleNotifications() {
-        if (!appearanceSettings.experimentalMadWindows) {
-            openStockShade("notifications")
-            return
-        }
-        recentsOpen = false
-        appDrawerOpen = false
-        systemNotifDropdownOpen = false
-        if (notificationsOpen && notifPane == NotifPane.Messages && binderFilter == null) {
-            notificationsOpen = false
-        } else {
-            binderFilter = null
-            notifPane = NotifPane.Messages
-            notificationsOpen = true
-        }
+        openStockShade("notifications")
     }
 
-    /** Open the notifications floating window filtered to one app. */
+    /** Open the system notification shade for one app. */
     fun openAppNotifications(packageName: String) {
         if (packageName.isBlank() || packageName in HomeLayout.specialDock) return
-        if (!appearanceSettings.experimentalMadWindows) {
-            openStockShade("notifications")
-            return
-        }
         appMenu = null
-        recentsOpen = false
-        appDrawerOpen = false
-        systemNotifDropdownOpen = false
-        quickSettingsOpen = false
-        binderFilter = packageName
-        notifPane = NotifPane.Messages
-        notificationsOpen = true
+        openStockShade("notifications")
     }
 
     fun selectNotifPane(pane: NotifPane) {
@@ -1940,17 +2473,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openSystemNotifShade() {
-        if (!appearanceSettings.experimentalMadWindows) {
-            openStockShade("notifications")
-            return
-        }
-        recentsOpen = false
-        appDrawerOpen = false
-        quickSettingsOpen = false
-        binderFilter = null
-        notifPane = NotifPane.System
-        notificationsOpen = true
-        systemNotifDropdownOpen = false
+        openStockShade("notifications")
     }
 
     fun closeSystemNotifShade() {
@@ -1969,20 +2492,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleQuickSettings() {
-        if (!appearanceSettings.experimentalMadWindows) {
-            openStockShade("quicksettings")
-            return
-        }
-        recentsOpen = false
-        appDrawerOpen = false
-        quickSettingsOpen = !quickSettingsOpen
-        if (quickSettingsOpen) {
-            reloadQsTilesFromSystem()
-        } else {
-            qsEditing = false
-            qsReplaceId = null
-            dndDurationMenuOpen = false
-        }
+        openStockShade("quicksettings")
     }
 
     var dndDurationMenuOpen by mutableStateOf(false)
@@ -2174,7 +2684,120 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun applyHomeStyle(style: HomeStyleId) {
+        if (appearanceSettings.homeStyle == style && appearanceSettings.homeStyleChosen) return
+        val leavingDrawer = appearanceSettings.homeStyle == HomeStyleId.DRAWER && style != HomeStyleId.DRAWER
+        if (leavingDrawer) {
+            persistLastHomePageIndex()
+            store.saveDrawerHome(homePages, store.homePageId, store.lastHomePageId)
+        }
+        applyAppearance(
+            appearanceSettings.copy(
+                homeStyle = style,
+                homeStyleChosen = true,
+                showDockApps = style == HomeStyleId.DRAWER,
+            ),
+        )
+        appDrawerOpen = false
+        if (style == HomeStyleId.DRAWER) {
+            store.homeStyleRebuild = false
+            restoreDrawerHome()
+            return
+        }
+        store.homeStyleRebuild = true
+        viewModelScope.launch { syncHomeStyle(announce = true) }
+    }
+
+    private fun restoreDrawerHome() {
+        val saved = store.loadDrawerHome()
+        if (saved == null) {
+            showToast(overlayString(R.string.home_style_restore_missing))
+            return
+        }
+        homePages = saved.pages
+        store.homePages = saved.pages
+        store.homePageId = saved.homePageId
+        store.lastHomePageId = saved.lastHomePageId
+        homePageIndex = initialHomeIndex()
+        showToast(overlayString(R.string.home_style_restored))
+    }
+
+    private suspend fun syncHomeStyle(announce: Boolean = false) {
+        val style = appearanceSettings.homeStyle
+        if (style == HomeStyleId.DRAWER || !appearanceSettings.homeStyleChosen) return
+        val snapshot = apps.toList()
+        val hidden = hiddenApps
+        val self = getApplication<Application>().packageName
+        val wanted = withContext(Dispatchers.IO) {
+            val facts = actionApps.peekPackageFacts() ?: actionApps.packageFacts()
+            snapshot.filter { app ->
+                app.packageName !in hidden &&
+                    !LaunchableApp.isMadSettings(app.packageName, app.activityName, self)
+            }.map { app ->
+                val cat = facts[app.packageName]?.category ?: ApplicationInfo.CATEGORY_UNDEFINED
+                StyleApp(app.packageName, app.activityName, app.label, cat)
+            }.distinctBy { it.id }
+        }
+        if (wanted.isEmpty()) return
+        val grid = HomeLayout.normalizeGridSize(displayAppearance.homeGridSize)
+        if (store.homeStyleRebuild) {
+            val current = homePages
+            val special = current.filter { it.kind != HomePageKind.EMPTY }
+            val kept = current.filter { it.kind == HomePageKind.EMPTY }
+                .flatMap { it.items }
+                .filter { !it.isApp && !it.isFolder }
+            val built = HomeOrganizer.fullLayout(
+                style = style,
+                apps = wanted,
+                grid = grid,
+                kept = kept,
+                specialPages = special,
+                categoryTitle = ::categoryTitle,
+            )
+            homePages = built
+            store.homePages = built
+            store.homeStylePlaced = wanted.map { it.id }.toSet()
+            store.homeStyleRebuild = false
+            if (homePageIndex > built.lastIndex) homePageIndex = 0
+            if (announce) showToast(overlayString(R.string.home_style_rebuilt))
+            return
+        }
+        val result = HomeOrganizer.sync(
+            style = style,
+            pages = homePages,
+            apps = wanted,
+            grid = grid,
+            placedIds = store.homeStylePlaced,
+            categoryTitle = ::categoryTitle,
+        )
+        if (result.pages != homePages) {
+            homePages = result.pages
+            store.homePages = result.pages
+        }
+        if (result.placedIds != store.homeStylePlaced) store.homeStylePlaced = result.placedIds
+    }
+
+    private fun categoryTitle(category: Int): String {
+        val res = when (category) {
+            ApplicationInfo.CATEGORY_GAME -> R.string.cat_game
+            ApplicationInfo.CATEGORY_AUDIO -> R.string.cat_audio
+            ApplicationInfo.CATEGORY_VIDEO -> R.string.cat_video
+            ApplicationInfo.CATEGORY_IMAGE -> R.string.cat_image
+            ApplicationInfo.CATEGORY_SOCIAL -> R.string.cat_social
+            ApplicationInfo.CATEGORY_NEWS -> R.string.cat_news
+            ApplicationInfo.CATEGORY_MAPS -> R.string.cat_maps
+            ApplicationInfo.CATEGORY_PRODUCTIVITY -> R.string.cat_productivity
+            ApplicationInfo.CATEGORY_ACCESSIBILITY -> R.string.cat_accessibility
+            else -> R.string.cat_other
+        }
+        return getApplication<Application>().getString(res)
+    }
+
     fun openAppDrawer() {
+        if (appearanceSettings.homeStyle != HomeStyleId.DRAWER) {
+            showToast(overlayString(R.string.home_style_apps_on_home))
+            return
+        }
         if (appDrawerOpen) {
             appDrawerOpen = false
             return
@@ -2188,34 +2811,62 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appDrawerOpen = true
     }
 
-    fun openActionBox(showCommandMenu: Boolean = false) {
+    fun openActionBox(@Suppress("UNUSED_PARAMETER") showCommandMenu: Boolean = false) {
+        reloadAppearanceFromStore()
         recentsOpen = false
         appDrawerOpen = false
         actionBoxOpen = true
         eatActionEnter = true
-        commandPickerOpen = showCommandMenu && useHelpWindow
-        if (commandPickerOpen) {
-            actionQuery = ""
-            clearCompose()
-        }
-        if (!appearanceSettings.actionBoxHowToSeen && !commandPickerOpen) {
-            actionBoxHowToOpen = true
-        }
+        commandPickerOpen = false
+        commandFolder = null
+        actionQuery = ""
+        actionMenuOpen = appearanceSettings.experimentalHelpWindow
+        isolatedAppSearch = false
+        actionTool = null
+        clearCompose()
+        searchScope = null
+        bangScope = null
+        revealedFamily = null
+        searchPick = null
+    }
+
+    fun reloadAppearanceFromStore() {
+        val next = store.appearanceSettings
+        if (next == appearanceSettings) return
+        appearanceSettings = next
+        appearanceEpoch++
+    }
+
+    fun toggleActionMenu() {
+        actionMenuOpen = !actionMenuOpen
+    }
+
+    fun selectActionTool(id: String) {
+        actionTool = if (actionTool == id) null else id
+        actionMenuOpen = true
+    }
+
+    /** Opens the matching installed app, or the built-in tool screen. */
+    fun openTool(id: String) {
+        closeActionBox()
+        com.madlauncher.tool.ToolApps.launch(app, id)
     }
 
     fun applyHelpCommand(symbol: String) {
         commandPickerOpen = false
+        if (symbol.startsWith("folder:")) {
+            commandFolder = symbol.removePrefix("folder:")
+            actionQuery = ""
+            clearCompose()
+            return
+        }
+        commandFolder = null
         when (symbol) {
             "/ls", "ls" -> openHomeSettings()
             "/ss", "ss" -> openSystemSettings()
             "/abs", "abs" -> openActionBoxSettings()
             "/h", "help" -> {
                 commandPickerOpen = true
-                actionQuery = ""
-            }
-            "howto" -> {
-                actionBoxHowToOpen = true
-                commandPickerOpen = false
                 actionQuery = ""
             }
             "+" -> onQueryChange("+ ")
@@ -2236,11 +2887,286 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun commandFolderTitleRes(): Int = when (commandFolder) {
+        "msg" -> R.string.help_at_label
+        "call" -> R.string.help_call_label
+        "video" -> R.string.help_video_call_label
+        "post" -> R.string.help_social_label
+        "ai" -> R.string.help_group_label
+        "go" -> R.string.help_nav_label
+        "note" -> R.string.help_note_label
+        "trans" -> R.string.help_translate_label
+        "add contact" -> R.string.help_add_contact_label
+        "games" -> R.string.help_games_label
+        else -> R.string.help_title
+    }
+
+    fun commandFolderApps(): List<InstalledActionApp> {
+        val kinds = when (commandFolder) {
+            "msg" -> listOf(ActionAppKind.Messaging, ActionAppKind.Email)
+            "call" -> listOf(ActionAppKind.VoiceCall)
+            "video" -> listOf(ActionAppKind.VideoCall)
+            "post" -> listOf(ActionAppKind.Social)
+            "ai" -> listOf(ActionAppKind.Ai)
+            "go" -> listOf(ActionAppKind.Nav)
+            "note" -> listOf(ActionAppKind.Notes)
+            "trans" -> listOf(ActionAppKind.Translator)
+            "add contact" -> listOf(ActionAppKind.Contacts)
+            "games" -> listOf(ActionAppKind.Game)
+            else -> emptyList()
+        }
+        val seen = linkedSetOf<String>()
+        return buildList {
+            kinds.forEach { kind ->
+                val rows = if (commandFolder == "post") postApps("") else installedFor(kind, "")
+                rows.forEach { app ->
+                    if (seen.add(app.packageName)) add(app)
+                }
+            }
+        }
+    }
+
+    fun commandFolderDefaultPackage(): String? = when (commandFolder) {
+        "msg" -> systemDefaultPackage(ActionAppKind.Messaging)
+            ?: systemDefaultPackage(ActionAppKind.Email)
+        "call" -> systemDefaultPackage(ActionAppKind.VoiceCall)
+        "video" -> systemDefaultPackage(ActionAppKind.VideoCall)
+        "post" -> systemDefaultPackage(ActionAppKind.Social)
+        "ai" -> systemDefaultPackage(ActionAppKind.Ai)
+        "go" -> systemDefaultPackage(ActionAppKind.Nav)
+        "note" -> systemDefaultPackage(ActionAppKind.Notes)
+        "trans" -> systemDefaultPackage(ActionAppKind.Translator)
+        "add contact" -> systemDefaultPackage(ActionAppKind.Contacts)
+        else -> null
+    }
+
+    /** Menu folder: the picked app runs the command. Typed words still use the first app. */
+    fun pickCommandFolderApp(app: InstalledActionApp) {
+        val folder = commandFolder ?: return
+        commandFolder = null
+        when (folder) {
+            "msg" -> pickAtApp(app)
+            "call" -> pickCallApp(ActionAppKind.VoiceCall, app, "")
+            "video" -> pickCallApp(ActionAppKind.VideoCall, app, "")
+            "post" -> openSocialComposer(app)
+            "ai" -> {
+                composeKind = ActionAppKind.Ai
+                composeApp = app
+                actionQuery = ""
+            }
+            "go" -> {
+                composeKind = ActionAppKind.Nav
+                composeApp = app
+                actionQuery = ""
+            }
+            "note" -> {
+                composeKind = ActionAppKind.Notes
+                composeApp = app
+                actionQuery = ""
+            }
+            "trans" -> {
+                composeKind = ActionAppKind.Translator
+                composeApp = app
+                translateFromCode = null
+                translateToCode = null
+                actionQuery = ""
+            }
+            "add contact" -> {
+                composeKind = ActionAppKind.Contacts
+                composeApp = app
+                actionQuery = ""
+            }
+            "games" -> launchActionApp(app)
+        }
+    }
+
+    /** Bare name (`yt`, `x`, or an app's name): Open, Search, Post, website. */
+    fun appChoice(): AppChoice? = when (val cmd = command) {
+        is ActionCommand.OpenCommonApp -> {
+            if (cmd.payload.isNotBlank()) null
+            else {
+                val shortcut = CommonAppShortcuts.byId(cmd.shortcutId)
+                val app = shortcut?.let { resolveCommonApp(it) }
+                if (shortcut == null || app == null) null
+                else choiceFor(app.label, app.packageName, shortcut.id)
+            }
+        }
+        is ActionCommand.OpenApp -> {
+            if (cmd.payload.isNotBlank()) null
+            else {
+                val app = apps.firstOrNull { it.packageName == cmd.packageName }
+                if (app == null) null
+                else choiceFor(app.label, app.packageName, CommonAppShortcuts.byPackage(app.packageName)?.id)
+            }
+        }
+        is ActionCommand.None -> {
+            val app = categoryAppForQuery(actionQuery)
+            if (app == null) null
+            else choiceFor(app.label, app.packageName, CommonAppShortcuts.byPackage(app.packageName)?.id)
+        }
+        else -> null
+    }
+
+    fun runAppChoiceOpen() {
+        val choice = appChoice() ?: return
+        val shortcut = choice.shortcutId?.let { CommonAppShortcuts.byId(it) }
+            ?: CommonAppShortcuts.byPackage(choice.packageName)
+        if (shortcut != null) {
+            launchCommonApp(shortcut)
+            return
+        }
+        val app = apps.firstOrNull { it.packageName == choice.packageName } ?: return
+        launchApp(app)
+        closeActionBox()
+    }
+
+    fun runAppChoiceSearch() {
+        val choice = appChoice() ?: return
+        val shortcut = choice.shortcutId?.let { CommonAppShortcuts.byId(it) }
+            ?: CommonAppShortcuts.byPackage(choice.packageName)
+        if (shortcut != null && shortcut.addon in listOf(SpaceAddon.SEARCH, SpaceAddon.POST, SpaceAddon.NAV)) {
+            beginCommonAddon(shortcut, "")
+            return
+        }
+        beginAddonForPackage(choice.packageName)
+    }
+
+    fun runAppChoiceAsk() {
+        val choice = appChoice() ?: return
+        beginAddonForPackage(choice.packageName)
+    }
+
+    fun runAppChoicePost() {
+        val choice = appChoice() ?: return
+        val app = actionApps.resolvePackage(choice.packageName)
+            ?: actionApps.find(ActionAppKind.Social, choice.packageName)
+            ?: return
+        openSocialComposer(app)
+    }
+
+    fun runAppChoiceBrowser() {
+        val url = appChoice()?.browserUrl ?: return
+        if (ReusedBrowser.open(getApplication(), url)) {
+            showToast("Opening in the browser")
+            LauncherCommands.suppressHomeBriefly()
+            MadApp.instance.deferLauncherToBack()
+            closeActionBox()
+        } else {
+            showToast("Couldn't open the browser")
+        }
+    }
+
+    private fun choiceFor(label: String, packageName: String, shortcutId: String?): AppChoice {
+        val shortcut = shortcutId?.let { CommonAppShortcuts.byId(it) }
+            ?: CommonAppShortcuts.byPackage(packageName)
+        val addon = shortcut?.addon
+        val info = runCatching {
+            getApplication<Application>().packageManager.getApplicationInfo(packageName, 0)
+        }.getOrNull()
+        val kinds = ActionApps.placedKinds(
+            label,
+            packageName,
+            info?.category ?: android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED,
+            info != null && (info.flags and android.content.pm.ApplicationInfo.FLAG_IS_GAME) != 0,
+        )
+        val canSearch = FriendlyApps.canSearch(packageName)
+        val canPost = FriendlyApps.canPost(packageName)
+        val canAsk = addon == SpaceAddon.AI ||
+            ActionAppKind.Ai in kinds ||
+            actionApps.find(ActionAppKind.Ai, packageName) != null
+        return AppChoice(
+            label = label,
+            packageName = packageName,
+            shortcutId = shortcut?.id,
+            canSearch = canSearch,
+            canPost = canPost,
+            canAsk = canAsk,
+            browserUrl = if (FriendlyApps.isFriendly(packageName)) browserHome(packageName) else null,
+        )
+    }
+
+    /** `!x` and `!x cats` open the website. The words after the name are not a search. */
+    private fun openTypedWebsite(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("!")) return false
+        val word = trimmed.removePrefix("!").trim().substringBefore(' ').substringBefore('\t')
+        if (word.isEmpty()) return false
+        val shortcut = CommonAppShortcuts.matchExact(word) ?: return false
+        val pkg = resolveCommonApp(shortcut)?.packageName ?: shortcut.packages.firstOrNull() ?: return false
+        val url = browserHome(pkg) ?: return false
+        if (!ReusedBrowser.open(getApplication(), url)) {
+            showToast("Couldn't open the browser")
+            return true
+        }
+        showToast("Opening ${shortcut.label} in the browser")
+        LauncherCommands.suppressHomeBriefly()
+        MadApp.instance.deferLauncherToBack()
+        closeActionBox()
+        return true
+    }
+
+    private fun browserHome(packageName: String): String? {
+        val raw = SocialBrowserApps.webUrl(packageName, customBrowserApps()) ?: return null
+        val uri = Uri.parse(raw)
+        val host = uri.host ?: return raw
+        val scheme = uri.scheme ?: "https"
+        return "$scheme://$host/"
+    }
+
+    /** `YouTube ` — Space searches when that app is one we know can search. */
+    private fun bareAppSearchCommit(value: String): Boolean {
+        if (value.isEmpty() || !value.last().isWhitespace()) return false
+        val name = value.trimEnd()
+        if (name.isEmpty()) return false
+        if (CommonAppShortcuts.matchExact(name) != null) return false
+        val app = categoryAppForQuery(name) ?: return false
+        if (canAskPackage(app.packageName)) {
+            beginAddonForPackage(app.packageName)
+            return true
+        }
+        if (!canSearchPackage(app.packageName)) return false
+        val shortcut = CommonAppShortcuts.byPackage(app.packageName)
+        if (shortcut != null && shortcut.addon in listOf(SpaceAddon.SEARCH, SpaceAddon.POST, SpaceAddon.NAV)) {
+            beginCommonAddon(shortcut, "")
+        } else {
+            beginAddonForPackage(app.packageName)
+        }
+        return true
+    }
+
+    private fun openGamesFolder(value: String): Boolean {
+        if (value.isEmpty() || !value.last().isWhitespace()) return false
+        if (!value.trim().equals("games", ignoreCase = true)) return false
+        if (apps.any { it.label.equals("games", ignoreCase = true) }) return false
+        commandFolder = "games"
+        actionQuery = ""
+        return true
+    }
+
+    private fun canAskPackage(packageName: String): Boolean {
+        if (CommonAppShortcuts.byPackage(packageName)?.addon == SpaceAddon.AI) return true
+        if (actionApps.find(ActionAppKind.Ai, packageName) != null) return true
+        val label = apps.firstOrNull { it.packageName == packageName }?.label.orEmpty()
+        return ActionApps.looksLikeAi(label, packageName)
+    }
+
+    private fun canSearchPackage(packageName: String): Boolean = FriendlyApps.canSearch(packageName)
+
+    /** Post is offered only for an app whose composer stays in the app. */
+    fun postApps(filter: String): List<InstalledActionApp> =
+        installedFor(ActionAppKind.Social, filter).filter { FriendlyApps.canPost(it.packageName) }
+
     fun closeActionBox() {
         actionBoxOpen = false
+        actionMenuOpen = false
+        isolatedAppSearch = false
+        actionTool = null
         eatActionEnter = true
         actionQuery = ""
         searchScope = null
+        bangScope = null
+        revealedFamily = null
+        searchPick = null
         instantAnswer = null
         instantAnswerJob?.cancel()
         translatePreview = null
@@ -2251,8 +3177,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         boxedConversions = emptyList()
         clearCompose()
         helpOpen = false
-        actionBoxHowToOpen = false
         commandPickerOpen = false
+        commandFolder = null
         if (settingsFromActionBox) {
             settingsRoute = null
             settingsFromActionBox = false
@@ -2301,9 +3227,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             setupOpen = false
         }
         searchScope = null
+        bangScope = null
+        searchPick = null
         actionQuery = ""
         clearCompose()
         commandPickerOpen = false
+        commandFolder = null
         appMenu = null
         widgetPickerOpen = false
         newsPickerOpen = false
@@ -2327,14 +3256,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun homePressed() {
+        closeSearchCreator()
         dismissLauncherWindows()
         homePageIndex = designatedHomeIndex()
         persistLastHomePageIndex()
         if (!dockSecondRowExpanded) dockRevealed = false
+        noteNewAppsOnHome()
     }
 
     fun handleBack(): Boolean {
         when {
+            wallpaperThemePrompt -> declineWallpaperTheme()
             appMenu != null -> appMenu = null
             appHold != null -> cancelHold()
             widgetBindIntent != null || widgetConfigIntent != null -> cancelPendingAppWidget()
@@ -2343,13 +3275,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 cancelPendingAppWidget()
             }
             newsPickerOpen -> newsPickerOpen = false
+            searchCreator != null -> backSearchCreator()
             openFolderId != null -> openFolderId = null
             homeEditMode -> exitHomeEdit()
             editingWidgetId != null -> exitWidgetEdit()
             expandedEdge != null -> collapseEdge()
+            tourOpen -> finishTour()
             setupOpen -> closeSetup()
             helpOpen -> helpOpen = false
-            settingsRoute != null -> settingsBack()
+            settingsRoute != null && !settingsExternal -> settingsBack()
             actionBoxOpen -> closeActionBox()
             appDrawerOpen -> appDrawerOpen = false
             dockSecondRowExpanded -> dockSecondRowExpanded = false
@@ -2566,6 +3500,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             openHomeSettings()
             return
         }
+        if (LaunchableApp.isActionBoxSettings(app.packageName, app.activityName, getApplication<Application>().packageName)) {
+            openActionBoxSettings()
+            return
+        }
+        undismissRecent(app.packageName)
         recents.removeAll { it.id == app.id }
         recents.add(0, app)
         while (recents.size > 12) recents.removeAt(recents.lastIndex)
@@ -2595,6 +3534,23 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun launchShortcut(item: HomeItem) {
         if (!item.isShortcut) return
+        if (item.activityName == "launch-app") {
+            val app = apps.firstOrNull { it.packageName == item.packageName }
+                ?: usageTracker.resolveLaunchable(item.packageName)
+            if (app != null) launchApp(app) else showToast(overlayString(R.string.shortcut_missing))
+            return
+        }
+        if (item.activityName.startsWith("split:")) {
+            val parts = item.activityName.removePrefix("split:").split("|")
+            if (parts.size == 2) launchSplitApps(parts[0], parts[1])
+            else showToast(overlayString(R.string.shortcut_missing))
+            return
+        }
+        if (item.activityName.startsWith("user-command:")) {
+            runPlacedUserCommand(item.activityName.removePrefix("user-command:"))
+            return
+        }
+        if (launchMadeShortcut(item)) return
         appDrawerOpen = false
         recentsOpen = false
         var launched = false
@@ -2658,6 +3614,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val found = apps.firstOrNull { it.packageName == packageName }
             ?: usageTracker.resolveLaunchable(packageName)
             ?: return
+        undismissRecent(packageName)
         recents.removeAll { it.packageName == packageName }
         recents.add(0, found)
         while (recents.size > RecentAppsMerge.RECENTS_LIMIT) recents.removeAt(recents.lastIndex)
@@ -2825,6 +3782,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 it.packageName.equals(self, ignoreCase = true) && it.activityName == LaunchableApp.SETTINGS_ACTIVITY
             }
         }
+        if (LaunchableApp.isActionBoxSettings(packageName, activityName, self)) {
+            return apps.firstOrNull {
+                it.packageName.equals(self, ignoreCase = true) &&
+                    it.activityName == LaunchableApp.ACTION_BOX_SETTINGS_ACTIVITY
+            }
+        }
         return apps.firstOrNull { it.packageName == packageName }
     }
 
@@ -2928,8 +3891,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun patchGlance(transform: (GlanceSettings) -> GlanceSettings) {
-        glanceSettings = transform(glanceSettings)
+        val previous = glanceSettings
+        glanceSettings = transform(previous)
         store.glanceSettings = glanceSettings
+        val colorTouched = glanceSettings.colors != previous.colors ||
+            glanceSettings.background != previous.background ||
+            glanceSettings.backgroundArgb != previous.backgroundArgb
+        if (colorTouched) markColorsYours()
     }
 
     fun setGlanceElement(id: String, on: Boolean) {
@@ -2937,6 +3905,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val enabled = if (on) glanceSettings.enabled + id else glanceSettings.enabled - id
         if (enabled.isEmpty()) return
         patchGlance { it.copy(enabled = enabled) }
+        if (id == GlanceElements.UNREAD && appearanceSettings.experimentalWidgetBadges != on) {
+            applyAppearance(appearanceSettings.copy(experimentalWidgetBadges = on))
+        }
     }
 
     fun placeGlance(id: String, box: GlanceBox, persist: Boolean = true) {
@@ -2962,9 +3933,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun multiBoardFor(itemId: String): MultiBoard = multiBoards[itemId] ?: MultiBoard()
 
     fun patchMulti(itemId: String, transform: (MultiBoard) -> MultiBoard) {
-        val next = transform(multiBoardFor(itemId))
+        val previous = multiBoardFor(itemId)
+        val next = transform(previous)
         multiBoards = multiBoards + (itemId to next)
         store.multiBoards = multiBoards
+        if (next.background != previous.background || next.backgroundArgb != previous.backgroundArgb) {
+            markColorsYours()
+        }
     }
 
     fun placeMultiSlot(itemId: String, index: Int, box: GlanceBox, persist: Boolean = true) {
@@ -3106,19 +4081,19 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun applyHomeIconSize(iconDp: Float) {
+    fun applyHomeIconSize(iconDp: Float, live: Boolean = false) {
         val next = appearanceDraft.copy(homeIconSizeDp = iconDp.coerceIn(40f, 88f)).sizedForIconSync()
-        applyAppearance(next, persist = true)
-        if (next.syncDockIcons) syncFollowingEdgeDocks(next.homeIconSizeDp)
+        applyAppearance(next, persist = !live, bumpEpoch = !live)
+        if (!live && next.syncDockIcons) syncFollowingEdgeDocks(next.homeIconSizeDp)
     }
 
-    fun applyIconLabelSize(labelSp: Float) {
+    fun applyIconLabelSize(labelSp: Float, live: Boolean = false) {
         val label = labelSp.coerceIn(9f, 16f)
         var next = appearanceDraft.copy(iconLabelSizeSp = label)
         if (next.syncDockIcons && next.dockFollowsIconSize) {
             next = next.copy(dockHeightDp = dockHeightForSyncedIcon(next.dockIconSizeDp, label))
         }
-        applyAppearance(next, persist = true)
+        applyAppearance(next, persist = !live, bumpEpoch = !live)
     }
 
     private fun AppearanceSettings.sizedForIconSync(): AppearanceSettings {
@@ -3190,11 +4165,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         com.madlauncher.overlay.EdgeDockOverlay.sync(getApplication())
     }
 
+    fun hostLauncherSettings() {
+        if (!com.madlauncher.BuildConfig.ACTION_BOX_APP) independentActionBox = false
+        settingsExternal = true
+        if (settingsRoute == null) openSettingsRoute(SettingsRoute.HUB)
+    }
+
     fun openHomeSettings() {
         syncAppearanceDraft()
         exitHomeEdit()
+        closeActionBox()
+        if (!com.madlauncher.BuildConfig.ACTION_BOX_APP) independentActionBox = false
         settingsFromActionBox = independentActionBox
+        settingsExternal = true
         settingsRoute = SettingsRoute.HUB
+        val app = getApplication<Application>()
+        app.startActivity(
+            Intent(app, com.madlauncher.LauncherSettingsActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
     }
 
     fun openSystemSettings() {
@@ -3206,8 +4195,77 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appearanceDraft = appearanceSettings
     }
 
-    fun patchAppearanceDraft(transform: (AppearanceSettings) -> AppearanceSettings) {
-        applyAppearance(transform(appearanceDraft), persist = true)
+    fun patchAppearanceDraft(
+        live: Boolean = false,
+        transform: (AppearanceSettings) -> AppearanceSettings,
+    ) {
+        val previous = appearanceDraft
+        var next = transform(previous)
+        val colorTouched = next.actionBoxPillArgb != previous.actionBoxPillArgb ||
+            next.actionBoxPillBorderArgb != previous.actionBoxPillBorderArgb ||
+            next.actionBoxTextArgb != previous.actionBoxTextArgb ||
+            next.accentArgb != previous.accentArgb ||
+            next.launcherColors != previous.launcherColors
+        if (colorTouched && !next.colorsAreYours) next = next.copy(colorsAreYours = true)
+        applyAppearance(next, persist = !live, bumpEpoch = !live)
+    }
+
+    /** An edit on the Colors page. Does not rebuild the screen, so a drag can continue. */
+    fun markColorsYours() {
+        if (appearanceSettings.colorsAreYours) return
+        applyAppearance(appearanceSettings.copy(colorsAreYours = true), persist = true, bumpEpoch = false)
+    }
+
+    /**
+     * System, Wallpaper, and B/W write the Action Box and MadGlance colors from that source.
+     * Your colors keeps whatever is already picked.
+     */
+    fun applyColorSource(source: ColorSource) {
+        if (source == ColorSource.YOURS) {
+            markColorsYours()
+            return
+        }
+        val context = getApplication<Application>()
+        val night = (context.resources.configuration.uiMode and
+            Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val wallpaper = wallpaperPalette
+        val paletteId = when (source) {
+            ColorSource.WALLPAPER -> PaletteId.WALLPAPER
+            ColorSource.BW -> PaletteId.MONO
+            ColorSource.SYSTEM, ColorSource.YOURS -> PaletteId.MATERIAL
+        }
+        val colors = com.madlauncher.ui.theme.sourceColors(
+            context,
+            night,
+            paletteId,
+            wallpaper,
+        )
+        fun packed(color: androidx.compose.ui.graphics.Color): Long =
+            color.toArgb().toLong() and 0xFFFFFFFFL
+        val card = packed(colors.card)
+        glanceSettings = glanceSettings.copy(colors = emptyMap(), backgroundArgb = card)
+        store.glanceSettings = glanceSettings
+        if (multiBoards.isNotEmpty()) {
+            multiBoards = multiBoards.mapValues { (_, board) -> board.copy(backgroundArgb = card) }
+            store.multiBoards = multiBoards
+        }
+        applyAppearance(
+            appearanceSettings.copy(
+                palette = paletteId,
+                colorsAreYours = false,
+                launcherColors = emptyMap(),
+                accentArgb = packed(colors.accent),
+                actionBoxPillArgb = packed(colors.primary),
+                actionBoxPillBorderArgb = packed(colors.primary),
+                actionBoxTextArgb = packed(colors.fg),
+            ),
+        )
+        if (source == ColorSource.WALLPAPER && wallpaper == null) refreshWallpaperPalette()
+    }
+
+    /** Saves a drag that only updated memory, and refreshes the themed screen once. */
+    fun commitAppearanceDraft() {
+        applyAppearance(appearanceDraft, persist = true, bumpEpoch = true)
     }
 
     private var aboutParent: SettingsRoute = SettingsRoute.HUB
@@ -3216,7 +4274,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (route != SettingsRoute.ACTION_BOX_COMMAND_EDIT) commandEditId = null
         settingsRoute = route
         refreshPlatformProfile()
-        if (route == SettingsRoute.ACTION_BOX_COMMANDS) noteAbsOpened()
     }
 
     fun openAbout(from: SettingsRoute) {
@@ -3225,6 +4282,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openCommandEdit(id: CommandEditId) {
+        if (id.hidesUntilAdvanced && !appearanceSettings.showAdvanced) return
         commandEditId = id
         settingsRoute = SettingsRoute.ACTION_BOX_COMMAND_EDIT
     }
@@ -3242,11 +4300,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** `!+word` with no search text opens the `!` settings page to save that word. */
     fun startBangFromPlus(rawWord: String) {
+        if (!appearanceSettings.showAdvanced) return
         pendingBangPhrase = CustomBang.normalizePhrase(rawWord).orEmpty()
         actionBoxOpen = false
         eatActionEnter = true
         actionQuery = ""
         searchScope = null
+        bangScope = null
         instantAnswer = null
         instantAnswerJob?.cancel()
         translatePreview = null
@@ -3290,15 +4350,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun persistCustomBangs(next: List<CustomBang>) {
         customBangs = next
         store.customBangs = next
+        refreshBangSearchMarks()
     }
 
     fun startYourCommandFromPlus(kind: UserShortcutKind, phrase: String = "") {
+        if (!appearanceSettings.showAdvanced) return
         pendingYourCommandKind = kind
         pendingYourCommandPhrase = phrase.trim()
         actionBoxOpen = false
         eatActionEnter = true
         actionQuery = ""
         searchScope = null
+        bangScope = null
         instantAnswer = null
         instantAnswerJob?.cancel()
         translatePreview = null
@@ -3320,9 +4383,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun closeSettings() {
         settingsRoute = null
+        settingsExternal = false
         commandEditId = null
         settingsFromActionBox = false
         syncAppearanceDraft()
+        noteNewAppsOnHome()
     }
 
     fun settingsBack() {
@@ -3343,10 +4408,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             independentActionBox,
         )
         if (next == null) {
-            settingsRoute = null
-            commandEditId = null
-            settingsFromActionBox = false
-            syncAppearanceDraft()
+            closeSettings()
             return
         }
         settingsRoute = next
@@ -3356,7 +4418,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         applyAppearance(transform(appearanceSettings))
     }
 
-    fun applyAppearance(next: AppearanceSettings, persist: Boolean = true) {
+    fun applyAppearance(next: AppearanceSettings, persist: Boolean = true, bumpEpoch: Boolean = true) {
         val sanitized = MadShadeWindows.sanitize(next).let { s ->
             s.copy(
                 themeMode = ThemeMode.SYSTEM,
@@ -3369,20 +4431,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val applied = if (overlay == sanitized.languageOverlay) sanitized else sanitized.copy(languageOverlay = overlay)
         appearanceSettings = applied
         appearanceDraft = applied
+        com.madlauncher.ui.BangSearchMarks.shown = applied.showSearchMarks
         if (!applied.dockSecondRow) dockSecondRowExpanded = false
-        if (persist) store.appearanceSettings = applied
-        if (!com.madlauncher.BuildConfig.ACTION_BOX_APP) {
-            NavShortcutBridge.update(applied)
-            AppearanceBridge.update(applied)
-            applyNavShortcutSystemPolicy()
-            migrateDockDefaults()
+        if (persist) {
+            store.appearanceSettings = applied
+            if (!com.madlauncher.BuildConfig.ACTION_BOX_APP) {
+                NavShortcutBridge.update(applied)
+                AppearanceBridge.update(applied)
+                applyNavShortcutSystemPolicy()
+                migrateDockDefaults()
+            }
+            IconStyleStore.activate(app, applied.iconStyleId)
         }
-        if (com.madlauncher.BuildConfig.ACTION_BOX_APP) {
-            LanguageOverlay.applySystemLanguage(app)
-        } else if (LanguageOverlay.selectedFile != applied.languageOverlay) {
-            LanguageOverlay.load(app, applied.languageOverlay)
-        }
-        IconStyleStore.activate(app, applied.iconStyleId)
+        // A slider drag must not bump this. MadLauncherTheme keys the whole
+        // screen on it, so an increment drops the finger after the first press.
+        if (bumpEpoch) appearanceEpoch++
     }
 
     var remoteLanguageCatalog by mutableStateOf<List<LanguagePackEntry>>(emptyList())
@@ -3525,30 +4588,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         com.madlauncher.notif.SystemShadeController.syncWithAppearance(app, appearanceSettings)
     }
 
-    fun setExperimentalMadWindows(enabled: Boolean) {
-        val next = MadShadeWindows.sanitize(
-            appearanceSettings.copy(experimentalMadWindows = enabled),
-        )
-        applyAppearance(next)
-        if (!enabled) {
-            notificationsOpen = false
-            quickSettingsOpen = false
-            systemNotifDropdownOpen = false
-        }
-        NavShortcutBridge.requestRebuild()
-    }
-
-    fun showActionBoxHowTo() {
-        openCommandEdit(CommandEditId.HOW_TO)
-    }
-
-    fun dismissActionBoxHowTo() {
-        actionBoxHowToOpen = false
-        if (!appearanceSettings.actionBoxHowToSeen) {
-            applyAppearance(appearanceSettings.copy(actionBoxHowToSeen = true))
-        }
-    }
-
     fun setExperimentalHelpWindow(enabled: Boolean) {
         val next = appearanceSettings.copy(experimentalHelpWindow = enabled)
         applyAppearance(next)
@@ -3601,11 +4640,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setExperimentalNavShortcuts(enabled: Boolean) {
-        val next = appearanceSettings.copy(experimentalNavShortcuts = enabled)
+        val next = appearanceSettings.copy(
+            experimentalNavShortcuts = enabled,
+            navShortcutMode = if (enabled) NavShortcutMode.NAV_BAR else NavShortcutMode.CLASSIC,
+        )
         applyAppearance(next)
-        if (!enabled && settingsRoute == SettingsRoute.NAV_SHORTCUTS) {
-            settingsRoute = SettingsRoute.EXPERIMENTAL
-        }
         NavShortcutBridge.requestRebuild()
     }
 
@@ -3646,8 +4685,147 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun clearStyleSheetReview() {
+        val file = File(getApplication<Application>().filesDir, "style-sheet-notes.json")
+        if (!file.exists()) return
+        val previous = Regex(""""previousPalette"\s*:\s*"([A-Z_]+)"""")
+            .find(file.readText())
+            ?.groupValues
+            ?.getOrNull(1)
+        file.delete()
+        val palette = previous?.let { runCatching { PaletteId.valueOf(it) }.getOrNull() } ?: return
+        if (appearanceSettings.palette != palette) {
+            applyAppearance(appearanceSettings.copy(palette = palette))
+        }
+    }
+
     fun refreshWallpaperPalette() {
-        wallpaperPalette = WallpaperColorExtractor.extract(app)
+        wallpaperPaletteJob?.cancel()
+        wallpaperPaletteJob = viewModelScope.launch(Dispatchers.IO) {
+            val palette = WallpaperColorExtractor.extract(getApplication())
+            withContext(Dispatchers.Main) {
+                wallpaperPalette = palette
+                if (palette != null) {
+                    store.appliedWallpaperPalette = WallpaperColorExtractor.encodeStored(palette)
+                    val current = appearanceSettings
+                    if (current.palette == PaletteId.WALLPAPER && !current.colorsAreYours) {
+                        applyColorSource(ColorSource.WALLPAPER)
+                    }
+                }
+            }
+        }
+    }
+
+    fun onHostResume() {
+        if (com.madlauncher.BuildConfig.ACTION_BOX_APP) return
+        launcherAtHome = true
+        scheduleWallpaperCheck()
+        noteNewAppsOnHome()
+    }
+
+    fun onHostPause() {
+        launcherAtHome = false
+    }
+
+    fun acceptWallpaperTheme() {
+        val snap = pendingWallpaperSnapshot
+        wallpaperThemePrompt = false
+        pendingWallpaperSnapshot = null
+        if (snap != null) store.wallpaperThemeAck = WallpaperThemeWatch.encode(snap)
+        refreshWallpaperPalette()
+        applyAppearance(appearanceSettings.copy(palette = PaletteId.WALLPAPER))
+    }
+
+    fun declineWallpaperTheme() {
+        val snap = pendingWallpaperSnapshot
+        wallpaperThemePrompt = false
+        pendingWallpaperSnapshot = null
+        if (snap != null) store.wallpaperThemeAck = WallpaperThemeWatch.encode(snap)
+    }
+
+    private fun startWallpaperWatch() {
+        if (com.madlauncher.BuildConfig.ACTION_BOX_APP || wallpaperReceiver != null) return
+        val appContext = getApplication<Application>()
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                scheduleWallpaperCheck()
+            }
+        }
+        wallpaperReceiver = receiver
+        val filter = IntentFilter(Intent.ACTION_WALLPAPER_CHANGED)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                appContext.registerReceiver(receiver, filter)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 27) {
+            val listener = WallpaperManager.OnColorsChangedListener { _, which ->
+                val system = which == 0 || (which and WallpaperManager.FLAG_SYSTEM) != 0
+                if (system) scheduleWallpaperCheck()
+            }
+            wallpaperColorsListener = listener
+            runCatching {
+                WallpaperManager.getInstance(appContext)
+                    .addOnColorsChangedListener(listener, Handler(Looper.getMainLooper()))
+            }
+        }
+    }
+
+    private fun stopWallpaperWatch() {
+        wallpaperCheckJob?.cancel()
+        val appContext = getApplication<Application>()
+        wallpaperReceiver?.let { receiver ->
+            runCatching { appContext.unregisterReceiver(receiver) }
+        }
+        wallpaperReceiver = null
+        val listener = wallpaperColorsListener
+        wallpaperColorsListener = null
+        if (listener != null && Build.VERSION.SDK_INT >= 27) {
+            runCatching {
+                WallpaperManager.getInstance(appContext)
+                    .removeOnColorsChangedListener(listener as WallpaperManager.OnColorsChangedListener)
+            }
+        }
+    }
+
+    private fun scheduleWallpaperCheck() {
+        if (com.madlauncher.BuildConfig.ACTION_BOX_APP) return
+        wallpaperCheckJob?.cancel()
+        wallpaperCheckJob = viewModelScope.launch {
+            delay(700)
+            if (ownWallpaperApply) return@launch
+            val snap = withContext(Dispatchers.IO) {
+                WallpaperThemeWatch.read(getApplication())
+            } ?: return@launch
+            when (WallpaperThemeWatch.decision(WallpaperThemeWatch.decode(store.wallpaperThemeAck), snap)) {
+                WallpaperThemeWatch.Decision.BASELINE -> {
+                    store.wallpaperThemeAck = WallpaperThemeWatch.encode(snap)
+                    if (wallpaperPalette == null) refreshWallpaperPalette()
+                }
+                WallpaperThemeWatch.Decision.IGNORE -> {
+                    if (wallpaperPalette == null) refreshWallpaperPalette()
+                }
+                WallpaperThemeWatch.Decision.PROMPT -> {
+                    pendingWallpaperSnapshot = snap
+                    wallpaperThemePrompt = true
+                }
+            }
+        }
+    }
+
+    private fun finishOwnWallpaperApply() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snap = WallpaperThemeWatch.read(getApplication())
+            withContext(Dispatchers.Main) {
+                if (snap != null) store.wallpaperThemeAck = WallpaperThemeWatch.encode(snap)
+                pendingWallpaperSnapshot = null
+                wallpaperThemePrompt = false
+                ownWallpaperApply = false
+                refreshWallpaperPalette()
+            }
+        }
     }
 
     fun refreshIconPacks() {
@@ -3695,6 +4873,65 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun applyMadLook(look: MadLookId) {
+        patchAppearanceDraft { it.withMadLook(look) }
+    }
+
+    /** Built-in theme. The first switch stores the current mix, and the home, as Your theme. */
+    fun applyFullTheme(look: MadLookId) {
+        val before = appearanceSettings
+        if (before.userThemeJson.isBlank()) {
+            store.saveUserThemeHome(homePages, store.homePageId, store.lastHomePageId)
+        }
+        val kept = if (before.userThemeJson.isBlank()) {
+            before.copy(userThemeJson = before.visualSnapshot())
+        } else {
+            before
+        }
+        val next = kept.withFullTheme(look)
+        applyAppearance(next)
+        adoptThemeHome(before, next)
+    }
+
+    fun saveUserTheme() {
+        store.saveUserThemeHome(homePages, store.homePageId, store.lastHomePageId)
+        patchAppearanceDraft { it.rememberUserTheme() }
+    }
+
+    fun restoreUserTheme() {
+        val before = appearanceSettings
+        val next = before.restoreUserTheme()
+        applyAppearance(next)
+        val saved = store.loadUserThemeHome()
+        if (saved != null) {
+            homePages = saved.pages
+            store.homePages = saved.pages
+            store.homePageId = saved.homePageId
+            store.lastHomePageId = saved.lastHomePageId
+            homePageIndex = initialHomeIndex()
+            appDrawerOpen = false
+            store.homeStyleRebuild = false
+        } else {
+            adoptThemeHome(before, next)
+        }
+    }
+
+    private fun adoptThemeHome(before: AppearanceSettings, next: AppearanceSettings) {
+        if (next.homeStyle == before.homeStyle && before.homeStyleChosen) return
+        if (before.homeStyle == HomeStyleId.DRAWER && next.homeStyle != HomeStyleId.DRAWER) {
+            persistLastHomePageIndex()
+            store.saveDrawerHome(homePages, store.homePageId, store.lastHomePageId)
+        }
+        appDrawerOpen = false
+        if (next.homeStyle == HomeStyleId.DRAWER) {
+            store.homeStyleRebuild = false
+            restoreDrawerHome()
+            return
+        }
+        store.homeStyleRebuild = true
+        viewModelScope.launch { syncHomeStyle(announce = false) }
+    }
+
     fun setPageEffect(effect: PageEffectId) {
         val nextSettings = appearanceSettings.copy(pageEffect = effect)
         val nextDraft = if (settingsOpen) appearanceDraft.copy(pageEffect = effect) else nextSettings
@@ -3708,6 +4945,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun setInfiniteHomePages(enabled: Boolean) {
         val nextSettings = appearanceSettings.copy(infiniteHomePages = enabled)
         val nextDraft = if (settingsOpen) appearanceDraft.copy(infiniteHomePages = enabled) else nextSettings
+        appearanceSettings = nextSettings
+        appearanceDraft = nextDraft
+        store.appearanceSettings = nextSettings
+        AppearanceBridge.update(nextSettings)
+        appearanceEpoch++
+    }
+
+    fun setIconFinish(finish: com.madlauncher.data.IconFinishId) {
+        val nextSettings = appearanceSettings.copy(iconFinish = finish)
+        val nextDraft = if (settingsOpen) appearanceDraft.copy(iconFinish = finish) else nextSettings
         appearanceSettings = nextSettings
         appearanceDraft = nextDraft
         store.appearanceSettings = nextSettings
@@ -3733,7 +4980,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setCustomFont(path: String) {
-        applyAppearance(appearanceSettings.copy(fontPath = path), persist = true)
+        applyAppearance(
+            appearanceSettings.copy(
+                fontPath = path,
+                fontChoice = if (path.isBlank()) com.madlauncher.data.MadFontId.SYSTEM else com.madlauncher.data.MadFontId.FILE,
+            ),
+            persist = true,
+        )
         appearanceEpoch++
     }
 
@@ -3753,7 +5006,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             GestureActionId.RECENTS -> openRecents()
             GestureActionId.CUSTOMIZE -> enterHomeEdit()
             GestureActionId.LOCK_SCREEN -> lockScreen()
-            GestureActionId.HIDDEN_APPS -> showToast("Hidden apps filter coming soon")
         }
     }
 
@@ -4051,6 +5303,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun buildWidgetCatalog(): List<WidgetCatalogEntry> {
         val pm = app.packageManager
+        val glanceParts = GlanceElements.all.map { id ->
+            WidgetCatalogEntry(
+                providerKey = "builtin:glance-$id",
+                appLabel = "MAD Glance",
+                widgetLabel = GlanceElements.homeLabel(id),
+                packageName = app.packageName,
+                spanX = if (id == GlanceElements.CLOCK) 2 else 2,
+                spanY = if (id == GlanceElements.CLOCK) 2 else 1,
+                builtInId = GlanceElements.homeWidgetId(id),
+            )
+        }
         val builtIn = listOf(
             WidgetCatalogEntry(
                 providerKey = "builtin:glance",
@@ -4061,15 +5324,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 spanY = 2,
                 builtInId = "glance",
             ),
-            WidgetCatalogEntry(
-                providerKey = "builtin:multi",
-                appLabel = "MAD",
-                widgetLabel = "Mad Multi Widget",
-                packageName = app.packageName,
-                spanX = 4,
-                spanY = 2,
-                builtInId = "multi",
-            ),
+        ) + glanceParts + listOf(
             WidgetCatalogEntry(
                 providerKey = "builtin:notes",
                 appLabel = "MAD",
@@ -4078,6 +5333,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 spanX = 2,
                 spanY = 2,
                 builtInId = "notes",
+            ),
+            WidgetCatalogEntry(
+                providerKey = "builtin:searchbar",
+                appLabel = "MAD",
+                widgetLabel = "Action Box",
+                packageName = app.packageName,
+                spanX = 4,
+                spanY = 1,
+                builtInId = "searchbar",
             ),
         )
         // Fast path: no previews here (lazy in UI). Discover every provider we can see.
@@ -4194,10 +5458,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             showToast("Widgets go on an empty page")
             return
         }
-        val tries = if (widget == "glance" || widget == "multi") {
-            listOf(4 to 2, 4 to 1, 2 to 2, 2 to 1, 1 to 1)
-        } else {
-            listOf(2 to 2, 1 to 1)
+        val tries = when {
+            widget == "glance" -> listOf(4 to 2, 4 to 1, 2 to 2, 2 to 1, 1 to 1)
+            widget == GlanceElements.homeWidgetId(GlanceElements.CLOCK) ->
+                listOf(2 to 2, 4 to 1, 2 to 1, 1 to 1)
+            widget.startsWith("glance-") -> listOf(2 to 1, 2 to 2, 4 to 1, 1 to 1)
+            widget == "searchbar" -> listOf(4 to 1, 3 to 1, 2 to 1)
+            else -> listOf(2 to 2, 1 to 1)
         }
         val placed = tries.firstNotNullOfOrNull { (spanX, spanY) ->
             firstEmptyCell(page, spanX, spanY)?.let { cell -> Triple(cell.first, cell.second, spanX to spanY) }
@@ -4215,10 +5482,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             spanX = placed.third.first.toFloat(),
             spanY = placed.third.second.toFloat(),
         )
-        if (widget == "multi") {
-            multiBoards = multiBoards + (item.id to MultiBoard())
-            store.multiBoards = multiBoards
-        }
         replacePage(homePageIndex, page.copy(items = page.items + item))
         widgetPickerOpen = false
         enterWidgetEdit(item.id)
@@ -4538,6 +5801,27 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         dragDropKey = null
     }
 
+    fun showIconMenu(
+        app: LaunchableApp,
+        from: String,
+        itemId: String? = null,
+        dockIndex: Int? = null,
+        edgeSide: EdgeSide? = null,
+        fromPageIndex: Int? = null,
+    ) {
+        appHold = null
+        dragMoved = false
+        appMenu = AppHold(
+            app,
+            from,
+            itemId,
+            dockIndex,
+            edgeSide,
+            fromPageIndex = fromPageIndex ?: if (from == "home") homePageIndex else null,
+        )
+        appMenuGuardUntil = SystemClock.uptimeMillis() + 400
+    }
+
     fun beginAppHold(
         app: LaunchableApp,
         from: String,
@@ -4546,6 +5830,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         edgeSide: EdgeSide? = null,
         fromPageIndex: Int? = null,
     ) {
+        if (appearanceSettings.lockHomeLayout) return
         appHold = AppHold(
             app,
             from,
@@ -4646,30 +5931,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun endAppHold() {
         val hold = appHold ?: return
-        if (hold.from == "actionbox") {
-            appMenu = hold
-            appMenuGuardUntil = SystemClock.uptimeMillis() + 400
-            cancelHold()
-            return
-        }
         if (dragMoved && !releasedOnOrigin(hold)) {
             val placed = dropHold(hold)
             if (hold.from == "drawer" && placed) appDrawerOpen = false
-            appMenu = null
-            cancelHold()
-        } else if (openAppMenuOnHoldRelease(
-                dragMoved = dragMoved,
-                heldStillMs = SystemClock.uptimeMillis() - holdStartedAt,
-            )
-        ) {
-            appMenu = hold
-            appMenuGuardUntil = SystemClock.uptimeMillis() + 400
-            cancelHold()
-        } else {
-            // Dragged, or released before the menu delay — put it back, no menu.
-            appMenu = null
-            cancelHold()
         }
+        appMenu = null
+        cancelHold()
     }
 
     fun dismissAppMenu() {
@@ -4853,8 +6120,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val sourceItem = hold.itemId?.let { id ->
             homePages.flatMap { it.items }.firstOrNull { it.id == id }
         }
-        // Moving an existing home tile must keep kind/iconPath/intentUri (shortcuts, folders, …).
-        if (sourceItem != null && (sourceItem.isShortcut || sourceItem.isAppWidget || sourceItem.isFolder)) {
+        // Widgets and folders move as a whole. Shortcuts can drop onto an app, shortcut, or folder.
+        if (sourceItem != null && (sourceItem.isAppWidget || sourceItem.isFolder)) {
             val occupant = page.items.firstOrNull { it.id != hold.itemId && it.occupies(col, row) }
             if (occupant != null) {
                 showToast("That cell is taken")
@@ -4911,11 +6178,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (pageIndex != homePageIndex) homePageIndex = pageIndex
                 showToast("Added to home")
             }
-            occupant.isApp || occupant.isFolder -> {
-                val existing = if (occupant.isFolder) {
-                    occupant.folderApps
-                } else {
-                    listOf(FolderApp(occupant.packageName, occupant.activityName))
+            occupant.isApp || occupant.isFolder || occupant.isShortcut -> {
+                val existing = when {
+                    occupant.isFolder -> occupant.folderApps
+                    occupant.isShortcut -> listOf(FolderApp.fromItem(occupant))
+                    else -> listOf(FolderApp(occupant.packageName, occupant.activityName))
                 }
                 val merged = (existing + incoming)
                     .distinctBy { it.id }
@@ -4964,6 +6231,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             homePages.flatMap { it.items }.firstOrNull { it.id == id }
         }
         if (source?.isFolder == true) return source.folderApps
+        if (source?.isShortcut == true) return listOf(FolderApp.fromItem(source))
         if (hold.app.packageName == "folder") return emptyList()
         return listOf(FolderApp.from(hold.app))
     }
@@ -4986,9 +6254,44 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         openFolderId = null
     }
 
+    private var navFolderItem: HomeItem? = null
+
     fun folderItem(): HomeItem? {
+        if (openFolderId == "nav-folder") return navFolderItem
         val id = openFolderId ?: return null
         return homePages.flatMap { it.items }.firstOrNull { it.id == id && it.isFolder }
+    }
+
+    private fun openNavFolder(title: String, packages: String) {
+        val apps = packages.split('|').filter { it.isNotBlank() }.map { pkg ->
+            val match = this.apps.firstOrNull { it.packageName == pkg }
+            FolderApp(pkg, match?.activityName.orEmpty())
+        }
+        navFolderItem = HomeItem(
+            id = "nav-folder",
+            kind = "folder",
+            title = title.ifBlank { "Folder" },
+            col = 0,
+            row = 0,
+            folderApps = apps,
+        )
+        openFolder("nav-folder")
+    }
+
+    fun runNavShortcut(action: String, packageName: String, intentUri: String, title: String) {
+        if (settingsRoute != null) closeSettings()
+        launchShortcut(
+            HomeItem(
+                id = "nav-run",
+                kind = "shortcut",
+                packageName = packageName,
+                activityName = action,
+                title = title,
+                col = 0,
+                row = 0,
+                intentUri = intentUri,
+            ),
+        )
     }
 
     fun renameFolder(itemId: String, title: String) {
@@ -5009,11 +6312,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         val remainingMembers = folder.folderApps.filterNot { it.id == app.id }
         val folderAfter = when {
             remainingMembers.isEmpty() -> null
-            remainingMembers.size == 1 -> HomeItem(
+            remainingMembers.size == 1 -> remainingMembers[0].toHomeItem(
                 id = "a${System.currentTimeMillis()}",
-                kind = "app",
-                packageName = remainingMembers[0].packageName,
-                activityName = remainingMembers[0].activityName,
                 col = folder.col,
                 row = folder.row,
             )
@@ -5032,11 +6332,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             showToast("No empty cell on this page")
             return
         }
-        val extracted = HomeItem(
+        val extracted = app.toHomeItem(
             id = "a${System.currentTimeMillis() + 1}",
-            kind = "app",
-            packageName = app.packageName,
-            activityName = app.activityName,
             col = empty.first,
             row = empty.second,
         )
@@ -5046,26 +6343,49 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun launchFolderApp(app: FolderApp) {
+        if (app.isShortcut) {
+            closeFolder()
+            launchShortcut(app.toHomeItem("folder-launch", 0, 0))
+            return
+        }
         resolveApp(app.packageName, app.activityName)?.let {
             closeFolder()
             launchApp(it)
         }
     }
 
+    private var uninstallStarting = false
+
     fun uninstallFromMenu() {
         val menu = appMenu ?: return
         val pkg = menu.app.packageName
+        val label = menu.app.label
         if (pkg.isBlank() || pkg in HomeLayout.specialDock) {
             showToast("Can't uninstall that")
             appMenu = null
             return
         }
-        appMenu = null
-        // Close overlays so the system uninstall confirmation is visible.
-        appDrawerOpen = false
-        recentsOpen = false
-        runCatching { intents.uninstallApp(pkg) }
-            .onFailure { showToast("Couldn't uninstall ${menu.app.label}") }
+        if (uninstallStarting) return
+        uninstallStarting = true
+        // Keep the menu up through this tap. Closing it now lets the same
+        // touch open whatever icon sits under the Uninstall row.
+        swallowPointer = true
+        viewModelScope.launch {
+            delay(120)
+            val started = runCatching { intents.uninstallApp(pkg) }.isSuccess
+            appMenu = null
+            if (!started) {
+                swallowPointer = false
+                uninstallStarting = false
+                showToast("Couldn't uninstall $label")
+                return@launch
+            }
+            delay(450)
+            appDrawerOpen = false
+            recentsOpen = false
+            swallowPointer = false
+            uninstallStarting = false
+        }
     }
 
     fun removeFromMenu() {
@@ -5104,6 +6424,331 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appMenu = null
     }
 
+    fun usesEmptyBang(packageName: String): Boolean {
+        if (!blueSearchReady(packageName)) return false
+        when (bangMarks[com.madlauncher.action.BangMarks.packageKey(packageName)]) {
+            com.madlauncher.action.BangMark.BLUE -> return true
+            com.madlauncher.action.BangMark.GREEN,
+            com.madlauncher.action.BangMark.OFF,
+            -> return false
+            null -> Unit
+        }
+        val stored = searchEntries
+            .filter { it.owns(packageName) && it.status == SearchStatus.OK }
+            .map { it.template }
+        return SocialSearch.usesEmptyBang(packageName, stored)
+    }
+
+    fun isSearchDisabled(packageName: String): Boolean =
+        bangMarks[com.madlauncher.action.BangMarks.packageKey(packageName)] == com.madlauncher.action.BangMark.OFF
+
+    fun isBangDisabled(trigger: String): Boolean =
+        bangMarks[trigger.trim().lowercase()] == com.madlauncher.action.BangMark.OFF
+
+    fun markFor(trigger: String, packageName: String?): com.madlauncher.action.BangMark {
+        bangMarks[trigger.trim().lowercase()]?.let { return it }
+        if (!packageName.isNullOrBlank()) {
+            bangMarks[com.madlauncher.action.BangMarks.packageKey(packageName)]?.let { return it }
+            if (blueSearchReady(packageName) && SocialSearch.isEmptyBangFamily(packageName)) {
+                return com.madlauncher.action.BangMark.BLUE
+            }
+        }
+        return com.madlauncher.action.BangMark.GREEN
+    }
+
+    fun searchMarkFor(packageName: String): com.madlauncher.action.BangMark {
+        val stored = bangMarks[com.madlauncher.action.BangMarks.packageKey(packageName)]
+        val green = greenSearchReady(packageName)
+        val blue = blueSearchReady(packageName)
+        return when (stored) {
+            com.madlauncher.action.BangMark.OFF -> com.madlauncher.action.BangMark.OFF
+            com.madlauncher.action.BangMark.BLUE -> when {
+                blue -> com.madlauncher.action.BangMark.BLUE
+                green -> com.madlauncher.action.BangMark.GREEN
+                else -> com.madlauncher.action.BangMark.OFF
+            }
+            com.madlauncher.action.BangMark.GREEN -> when {
+                green -> com.madlauncher.action.BangMark.GREEN
+                blue -> com.madlauncher.action.BangMark.BLUE
+                else -> com.madlauncher.action.BangMark.OFF
+            }
+            null -> when {
+                blue && SocialSearch.isEmptyBangFamily(packageName) -> com.madlauncher.action.BangMark.BLUE
+                green -> com.madlauncher.action.BangMark.GREEN
+                blue -> com.madlauncher.action.BangMark.BLUE
+                else -> com.madlauncher.action.BangMark.OFF
+            }
+        }
+    }
+
+    fun stageSearchMark(packageName: String, mark: com.madlauncher.action.BangMark) {
+        val session = searchCreator ?: return
+        if (session.packageName != packageName) return
+        val current = searchMarkFor(packageName)
+        searchCreator = session.copy(
+            pendingMark = mark.takeUnless { it == current },
+            addOpen = false,
+            addTarget = null,
+        )
+    }
+
+    fun confirmSearchMark() {
+        val session = searchCreator ?: return
+        val mark = session.pendingMark ?: return
+        setSearchMark(session.packageName, mark)
+        closeSearchCreator()
+    }
+
+    fun setSearchMark(packageName: String, mark: com.madlauncher.action.BangMark) {
+        setBangMark(searchWord(packageName), packageName, mark)
+        val session = searchCreator ?: return
+        if (session.packageName == packageName && (session.addOpen || session.addTarget != null)) {
+            searchCreator = session.copy(addOpen = false, addTarget = null)
+        }
+    }
+
+    private fun searchWord(packageName: String): String {
+        searchableApps.firstOrNull { it.app.packageName == packageName || packageName in it.def.packages }
+            ?.def?.keywords?.firstOrNull()
+            ?.let { return it }
+        customBangs.firstOrNull { it.packageName == packageName && it.phrase.isNotBlank() }
+            ?.phrase
+            ?.let { return it }
+        return ""
+    }
+
+    fun setBangMark(trigger: String, packageName: String?, mark: com.madlauncher.action.BangMark) {
+        val next = bangMarks.toMutableMap()
+        val word = trigger.trim().lowercase()
+        if (word.isNotBlank()) next[word] = mark
+        if (!packageName.isNullOrBlank()) next[com.madlauncher.action.BangMarks.packageKey(packageName)] = mark
+        bangMarks = next
+        store.bangMarks = next
+        refreshBangSearchMarks()
+    }
+
+    fun packageForBang(entry: com.madlauncher.action.BangEntry): String? {
+        installedAppForBang(entry)?.app?.packageName?.let { return it }
+        val def = SearchableApps.catalog.firstOrNull { entry.trigger in it.keywords }
+        return def?.packages?.firstOrNull { pkg -> apps.any { it.packageName == pkg } }
+    }
+
+    fun searchBangFromMenu() {
+        val menu = appMenu ?: return
+        val pkg = menu.app.packageName
+        if (isSearchDisabled(pkg)) {
+            appMenu = null
+            showToast(overlayString(R.string.bang_mark_disabled))
+            return
+        }
+        if (usesEmptyBang(pkg)) {
+            appMenu = null
+            openEmptyBang(pkg, actionQuery)
+            return
+        }
+        val contact = ActionApps.needsContactSearch(pkg, menu.app.label)
+        val custom = customBangs.firstOrNull { it.packageName == pkg && !it.isLink && it.phrase.isNotBlank() }
+        val linked = bangLinkedApps[pkg]
+        val entry = searchEntries.firstOrNull { it.owns(pkg) }
+        val fromCatalog = searchableApps.firstOrNull { it.app.packageName == pkg || pkg in it.def.packages }
+            ?: SearchableApps.catalog.firstOrNull { pkg in it.packages }?.let { ResolvedSearchApp(it, menu.app) }
+        val scope = if (contact) {
+            asContactSearchScope(
+                entry?.takeIf { it.mode == SearchMode.CONTACT }?.let { searchEntryApp(menu.app, it) }
+                    ?: fromCatalog
+                    ?: contactCategorySearchApp(menu.app)
+                    ?: return,
+            )
+        } else {
+            entry?.let { searchEntryApp(menu.app, it) }
+                ?: linked
+                ?: custom?.let { customBangSearchApp(menu.app, it) }
+                ?: fromCatalog
+                ?: return
+        }
+        appMenu = null
+        openActionBox()
+        // Contact apps need the results menu (photos). Isolated pill-only hides it.
+        isolatedAppSearch = !contact
+        actionMenuOpen = contact || appearanceSettings.experimentalHelpWindow
+        pickSearchScope(scope)
+        if (contact) schedulePeople("")
+    }
+
+    private fun asContactSearchScope(scope: ResolvedSearchApp): ResolvedSearchApp {
+        if (scope.def.contactSearch) return scope
+        return scope.copy(def = scope.def.copy(contactSearch = true, siteSearch = false))
+    }
+
+    /** Messaging / calling / contacts categories → people search without a curated bang row. */
+    private fun contactCategorySearchApp(app: LaunchableApp): ResolvedSearchApp? {
+        if (!ActionApps.needsContactSearch(app.packageName, app.label)) return null
+        return ResolvedSearchApp(
+            SearchableAppDef(
+                appName = app.label,
+                displayName = app.label,
+                keywords = listOf(app.label.lowercase()).filter { it.isNotBlank() },
+                color = 0xFF81A1C1,
+                packages = listOf(app.packageName),
+                discovered = true,
+                contactSearch = true,
+                assistedSearch = true,
+                siteSearch = false,
+                searchUrl = { "" },
+            ),
+            app,
+        )
+    }
+
+    /** Long-press menu: arm the agent's ask bang. */
+    fun armAiAsk(packageName: String) {
+        val agent = com.madlauncher.action.AiAgents.forPackage(packageName) ?: return
+        val app = apps.firstOrNull { it.packageName == packageName } ?: run {
+            showToast("${agent.label} isn't installed")
+            return
+        }
+        val def = com.madlauncher.action.AiAgents.defs().firstOrNull { packageName in it.packages }
+            ?: return
+        val resolved = searchableApps.firstOrNull { it.app.packageName == packageName }
+            ?: ResolvedSearchApp(def, app, searchComponent = null)
+        appMenu = null
+        openActionBox()
+        actionMenuOpen = false
+        isolatedAppSearch = true
+        pickSearchScope(resolved)
+        aiAskArmed = true
+        showToast("Ask !${com.madlauncher.action.AiAgents.trigger(agent)}")
+    }
+
+    fun copyAiBangsForDuckDuckGo(packageName: String) {
+        val agent = com.madlauncher.action.AiAgents.forPackage(packageName) ?: return
+        appMenu = null
+        runCatching {
+            com.madlauncher.action.DdgNewBang.open(
+                getApplication(),
+                com.madlauncher.action.DdgNewBang.fromAiAgent(agent),
+            )
+        }.onFailure { showToast("Couldn't open DuckDuckGo") }
+    }
+
+    private fun searchEntryApp(app: LaunchableApp, entry: SearchEntry): ResolvedSearchApp {
+        return ResolvedSearchApp(
+            SearchableAppDef(
+                appName = app.label,
+                displayName = app.label,
+                keywords = listOf(entry.keyword).filter { it.isNotBlank() },
+                color = 0xFF81A1C1,
+                packages = listOf(app.packageName) + entry.alternatePackages,
+                discovered = true,
+                contactSearch = entry.mode == SearchMode.CONTACT,
+                assistedSearch = entry.template.isBlank() && entry.mode != SearchMode.CONTACT,
+                searchUrl = { query ->
+                    if (entry.template.isBlank()) "" else SearchLinkTemplate.apply(entry.template, query)
+                },
+            ),
+            app,
+        )
+    }
+
+    private fun customBangSearchApp(app: LaunchableApp, bang: CustomBang): ResolvedSearchApp {
+        return ResolvedSearchApp(
+            SearchableAppDef(
+                appName = app.label,
+                displayName = app.label,
+                keywords = listOf(bang.phrase),
+                color = 0xFF81A1C1,
+                packages = listOf(app.packageName),
+                discovered = true,
+                assistedSearch = true,
+                searchUrl = { query ->
+                    if (bang.searchUrl.isBlank()) "" else CustomBang.applyUrl(bang.searchUrl, query)
+                },
+            ),
+            app,
+        )
+    }
+
+    private var bangLinkedApps: Map<String, ResolvedSearchApp> = emptyMap()
+    private var bangSearchGen = 0
+
+    private fun refreshBangSearchMarks() {
+        val gen = ++bangSearchGen
+        val snapshotApps = apps
+        val snapshotBangs = customBangs
+        val snapshotEntries = searchEntries
+        val snapshotMarks = bangMarks
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.Default) {
+            val linked = if (BangCatalog.count == 0) {
+                emptyList()
+            } else {
+                SearchableApps.bangLinks(snapshotApps).apps
+            }
+            val browsers = SearchableApps.browserSearchApps(
+                ctx,
+                snapshotApps,
+                linked.map { it.app.packageName }.toSet(),
+            )
+            val customPkgs = snapshotBangs.mapNotNull { bang ->
+                bang.packageName.takeIf { it.isNotBlank() && !bang.isLink && bang.phrase.isNotBlank() }
+            }
+            val entryPkgs = snapshotEntries.flatMap { entry -> listOf(entry.packageName) + entry.alternatePackages }
+            val aiPkgs = snapshotApps.map { it.packageName }.filter { com.madlauncher.action.AiAgents.owns(it) }
+            val catalogPkgs = snapshotApps.map { it.packageName }.filter { pkg ->
+                SearchableApps.catalog.any { def -> pkg in def.packages }
+            }
+            val contactPkgs = snapshotApps.mapNotNull { app ->
+                app.packageName.takeIf { ActionApps.needsContactSearch(it, app.label) }
+            }
+            val byPkg = (linked + browsers).associateBy { it.app.packageName }
+            val disabled = snapshotApps.map { it.packageName }.filter { pkg ->
+                snapshotMarks[com.madlauncher.action.BangMarks.packageKey(pkg)] == com.madlauncher.action.BangMark.OFF
+            }.toSet()
+            val greenPkgs = HashSet<String>()
+            val bluePkgs = HashSet<String>()
+            for (pkg in byPkg.keys + customPkgs + entryPkgs + aiPkgs + catalogPkgs + contactPkgs) {
+                if (pkg in disabled) continue
+                val label = snapshotApps.firstOrNull { it.packageName == pkg }?.label.orEmpty()
+                val probe = byPkg[pkg]?.def?.searchUrl?.invoke("test").orEmpty()
+                val stored = snapshotEntries
+                    .filter { it.owns(pkg) && it.status == SearchStatus.OK }
+                    .map { it.template }
+                val saved = stored.any { it.isNotBlank() } || snapshotEntries.any {
+                    it.owns(pkg) && it.status == SearchStatus.OK && it.mode == SearchMode.CONTACT
+                } || snapshotBangs.any {
+                    it.packageName == pkg && SocialSearch.templateCarriesQuery(it.searchUrl)
+                }
+                val greenOk = com.madlauncher.action.SearchOffer.greenReady(pkg, label, probe, saved)
+                val blueOk = com.madlauncher.action.SearchOffer.blueReady(pkg)
+                val preferBlue = blueOk && SocialSearch.usesEmptyBang(pkg, stored)
+                when (snapshotMarks[com.madlauncher.action.BangMarks.packageKey(pkg)]) {
+                    com.madlauncher.action.BangMark.OFF -> Unit
+                    com.madlauncher.action.BangMark.BLUE -> when {
+                        blueOk -> bluePkgs.add(pkg)
+                        greenOk -> greenPkgs.add(pkg)
+                    }
+                    com.madlauncher.action.BangMark.GREEN -> when {
+                        greenOk -> greenPkgs.add(pkg)
+                        blueOk -> bluePkgs.add(pkg)
+                    }
+                    null -> when {
+                        preferBlue -> bluePkgs.add(pkg)
+                        greenOk -> greenPkgs.add(pkg)
+                        blueOk -> bluePkgs.add(pkg)
+                    }
+                }
+            }
+            val marked = greenPkgs
+            val empty = bluePkgs
+            withContext(Dispatchers.Main) {
+                if (gen != bangSearchGen) return@withContext
+                bangLinkedApps = byPkg
+                com.madlauncher.ui.BangSearchMarks.packages = marked - empty - disabled
+                com.madlauncher.ui.BangSearchMarks.emptyPackages = empty
+            }
+        }
+    }
+
     fun openMenuAppSettings() {
         val pkg = appMenu?.app?.packageName ?: return
         appMenu = null
@@ -5111,15 +6756,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setWallpaper(uri: Uri) {
+        ownWallpaperApply = true
         viewModelScope.launch(Dispatchers.IO) {
             val ok = WallpaperApplier.applyImage(getApplication(), uri)
             withContext(Dispatchers.Main) {
                 if (ok) {
                     wallpaperPath = null
                     store.wallpaperPath = null
-                    refreshWallpaperPalette()
+                    finishOwnWallpaperApply()
                     showToast("Wallpaper updated")
                 } else {
+                    ownWallpaperApply = false
                     showToast("Couldn't set wallpaper")
                 }
             }
@@ -5131,22 +6778,29 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
      * @return crop Intent to launch, or null when already applied / failed.
      */
     fun prepareWallpaperUri(uri: Uri): Intent? {
-        runCatching {
-            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        ownWallpaperApply = true
+        return try {
+            runCatching {
+                app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val crop = WallpaperApplier.cropAndSetIntent(app, uri)
+            if (crop != null) return crop
+            setWallpaper(uri)
+            null
+        } catch (thrown: Throwable) {
+            ownWallpaperApply = false
+            throw thrown
         }
-        val crop = WallpaperApplier.cropAndSetIntent(app, uri)
-        if (crop != null) return crop
-        setWallpaper(uri)
-        return null
     }
 
     fun onSystemWallpaperCropFinished(ok: Boolean) {
         if (ok) {
             wallpaperPath = null
             store.wallpaperPath = null
-            refreshWallpaperPalette()
+            finishOwnWallpaperApply()
             showToast("Wallpaper updated")
         } else {
+            ownWallpaperApply = false
             showToast("Wallpaper crop cancelled")
         }
     }
@@ -5154,6 +6808,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun openLiveWallpapers() {
         runCatching { intents.openLiveWallpaperChooser() }
             .onFailure { showToast("No live wallpaper picker") }
+    }
+
+    fun openWallpaperTarget(intent: Intent) {
+        val ctx = getApplication<Application>()
+        val launch = Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { ctx.startActivity(launch) }
+            .onFailure { showToast(overlayString(R.string.wallpaper_app_failed)) }
+    }
+
+    fun handLiveWallpaperFile(uri: Uri) {
+        val ctx = getApplication<Application>()
+        val chooser = WallpaperTargets.liveFileChooser(ctx, uri, overlayString(R.string.shortcut_open_with))
+        if (chooser == null) {
+            showToast(overlayString(R.string.wallpaper_file_unsupported))
+            return
+        }
+        runCatching { ctx.startActivity(chooser) }
+            .onFailure { showToast(overlayString(R.string.wallpaper_file_unsupported)) }
     }
 
     fun setCustomIcon(uri: Uri) {
@@ -5296,20 +6968,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun migrateBuiltInWidgets() {
         val old = setOf("clock", "date", "weather")
         var changed = false
+        val dropBoards = mutableSetOf<String>()
         val migrated = homePages.map { page ->
             val firstOld = page.items.firstOrNull { it.kind == "widget" && it.widget in old }
             val items = page.items.mapNotNull { item ->
-                if (item.kind != "widget" || item.widget !in old) item
-                else {
-                    changed = true
-                    if (item.id == firstOld?.id) item.copy(widget = "glance") else null
+                when {
+                    item.kind != "widget" -> item
+                    item.widget in old -> {
+                        changed = true
+                        if (item.id == firstOld?.id) item.copy(widget = "glance") else null
+                    }
+                    // Mad Multi retired — same as MAD Glance on the home.
+                    item.widget == "multi" -> {
+                        changed = true
+                        dropBoards += item.id
+                        item.copy(widget = "glance")
+                    }
+                    else -> item
                 }
             }
-            if (changed) page.copy(items = items) else page
+            page.copy(items = items)
         }
         if (!changed) return
         homePages = migrated
         store.homePages = migrated
+        if (dropBoards.isNotEmpty()) {
+            multiBoards = multiBoards.filterKeys { it !in dropBoards }
+            store.multiBoards = multiBoards
+        }
     }
 
     /** Page 0 ships with a single MAD Glance widget instead of a fixed header block. */
@@ -5376,6 +7062,1013 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun matchingSearchable(query: String): List<ResolvedSearchApp> {
         return SearchableApps.matching(query, searchableApps)
+            .filter {
+                FriendlyApps.canSearch(it.app.packageName) ||
+                    com.madlauncher.action.AppSearch.carriesQuery(it.app.packageName) ||
+                    com.madlauncher.action.AppSearch.opensEmpty(it.app.packageName) ||
+                    usesEmptyBang(it.app.packageName)
+            }
+    }
+
+    /** Apps for the search box. A name that starts with the query comes first. */
+    fun searchApps(query: String): List<LaunchableApp> {
+        val q = query.trim()
+        if (q.isEmpty()) return emptyList()
+        return AppFuzzy.rank(q, apps, limit = 8, cutoff = 48) { it.label }
+            .sortedWith(
+                compareByDescending<LaunchableApp> { it.label.startsWith(q, ignoreCase = true) }
+                    .thenByDescending { it.label.contains(q, ignoreCase = true) },
+            )
+    }
+
+    fun searchWeb(query: String = actionQuery.trim()) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        runCatching { intents.webSearch(q, appearanceSettings.webSearchEngine) }
+        closeActionBox()
+    }
+
+    fun placeOpenAppShortcut(app: LaunchableApp) {
+        placeHomeShortcut(app.label, app.packageName, "launch-app")
+    }
+
+    fun placeUserCommandOnPage(shortcut: UserShortcut) {
+        val appLabel = apps.firstOrNull { it.packageName == shortcut.packageName }?.label
+            ?: shortcut.packageName
+        placeHomeShortcut(shortcut.homeLabel(appLabel), shortcut.packageName, "user-command:${shortcut.id}")
+    }
+
+    fun shortcutHomeLabel(item: HomeItem): String {
+        if (item.activityName.startsWith("user-command:")) {
+            val id = item.activityName.removePrefix("user-command:")
+            val shortcut = userShortcuts.firstOrNull { it.id == id }
+            if (shortcut != null) {
+                val appLabel = apps.firstOrNull { it.packageName == shortcut.packageName }?.label
+                    ?: shortcut.packageName
+                return shortcut.homeLabel(appLabel)
+            }
+        }
+        return item.title.ifBlank { "Shortcut" }
+    }
+
+    var navShortcutEditKind by mutableStateOf<com.madlauncher.data.NavShortcutKind?>(null)
+        private set
+
+    var iconMakerOpen by mutableStateOf(false)
+    var iconMakerPackage by mutableStateOf<String?>(null)
+        private set
+    var iconMakerEditId by mutableStateOf<String?>(null)
+        private set
+
+    fun assignNavAction(kind: com.madlauncher.data.NavShortcutKind, title: String, activityName: String) {
+        navShortcutEditKind = kind
+        finishShortcut(title, "", activityName)
+    }
+
+    fun editNavShortcut(kind: com.madlauncher.data.NavShortcutKind) {
+        openIconMaker()
+        navShortcutEditKind = kind
+    }
+
+    fun openIconMaker(packageName: String? = null) {
+        navShortcutEditKind = null
+        iconMakerEditId = null
+        iconMakerPackage = packageName?.takeIf { it.isNotBlank() }
+        iconMakerOpen = true
+        appMenu = null
+        startShortcutMaker()
+    }
+
+    fun openShortcutEditor(itemId: String) {
+        iconMakerEditId = itemId
+        iconMakerPackage = null
+        iconMakerOpen = true
+        appMenu = null
+        startShortcutMaker()
+    }
+
+    fun hostShortcutMaker() {
+        iconMakerOpen = true
+    }
+
+    private fun startShortcutMaker() {
+        val ctx = getApplication<Application>()
+        ctx.startActivity(
+            Intent(ctx, com.madlauncher.ShortcutMakerActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT),
+        )
+    }
+
+    fun closeIconMaker() {
+        iconMakerOpen = false
+        iconMakerPackage = null
+        iconMakerEditId = null
+        navShortcutEditKind = null
+    }
+
+    fun homeItem(id: String): HomeItem? = homePages.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.id == id }
+
+    fun iconMakerApps(combo: UserShortcutCombo): List<InstalledActionApp> {
+        val kind = when (combo) {
+            UserShortcutCombo.CHAT -> ActionAppKind.Messaging
+            UserShortcutCombo.CALL -> ActionAppKind.VoiceCall
+            UserShortcutCombo.VIDEO -> ActionAppKind.VideoCall
+            UserShortcutCombo.SOCIAL -> ActionAppKind.Social
+        }
+        return actionApps.installed(kind)
+    }
+
+    fun placeWebIcon(name: String, url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return
+        val withScheme = if (trimmed.contains("://")) trimmed else "https://$trimmed"
+        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(withScheme))
+        val title = name.trim().ifBlank { withScheme.removePrefix("https://").removePrefix("http://") }
+        placeHomeShortcut(title, intent.`package`.orEmpty(), "web", intent.toUri(Intent.URI_INTENT_SCHEME))
+        closeIconMaker()
+    }
+
+    fun makePersonIcon(packageName: String, combo: UserShortcutCombo, contact: ContactEntry) {
+        val phrase = nextShortcutPhrase()
+        val error = addUserShortcut(
+            phrases = listOf(phrase),
+            packageName = packageName,
+            kind = UserShortcutKind.COMBO,
+            combo = combo,
+            contact = UserShortcutContact.from(contact),
+        )
+        if (error != null) {
+            showToast(error)
+            return
+        }
+        val shortcut = userShortcuts.lastOrNull { it.packageName == packageName && it.contact?.id == contact.id }
+            ?: userShortcuts.lastOrNull()
+        if (shortcut != null) placeUserCommandOnPage(shortcut)
+        closeIconMaker()
+    }
+
+    fun commApps(): List<InstalledActionApp> {
+        return listOf(
+            UserShortcutCombo.CHAT,
+            UserShortcutCombo.CALL,
+            UserShortcutCombo.VIDEO,
+            UserShortcutCombo.SOCIAL,
+        ).flatMap { iconMakerApps(it) }
+            .distinctBy { it.packageName }
+            .sortedBy { it.name.lowercase() }
+    }
+
+    fun exportedActivities(packageName: String): List<Pair<String, String>> {
+        val pm = app.packageManager
+        val info = runCatching {
+            pm.getPackageInfo(packageName, PackageManager.GET_ACTIVITIES)
+        }.getOrNull() ?: return emptyList()
+        return info.activities.orEmpty()
+            .filter { it.exported }
+            .map { act ->
+                val label = act.loadLabel(pm).toString().ifBlank { act.name.substringAfterLast('.') }
+                label to act.name
+            }
+            .distinctBy { it.second }
+            .sortedBy { it.first.lowercase() }
+    }
+
+    fun placeActivityShortcut(packageName: String, className: String, label: String) {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            component = ComponentName(packageName, className)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        finishShortcut(label, packageName, "activity", intent.toUri(Intent.URI_INTENT_SCHEME))
+    }
+
+    suspend fun makerContacts(query: String): List<ContactEntry> {
+        val phones = contactsRepo.search(query, emails = false, limit = 400)
+        val emails = contactsRepo.search(query, emails = true, limit = 200)
+        val byId = LinkedHashMap<String, ContactEntry>()
+        for (phone in phones) byId[phone.id] = phone
+        for (mail in emails) {
+            val existing = byId[mail.id]
+            byId[mail.id] = if (existing == null) {
+                mail
+            } else {
+                existing.copy(
+                    email = mail.email ?: existing.email,
+                    phone = existing.phone ?: mail.phone,
+                    name = existing.name.ifBlank { mail.name },
+                )
+            }
+        }
+        return byId.values.sortedBy { it.name.lowercase() }
+    }
+
+    fun contactsReadable(): Boolean = contactsRepo.hasPermission()
+
+    /** Messaging and calling categories only. */
+    fun contactOpenApps(contact: ContactEntry): List<Triple<String, String, Intent>> {
+        val phone = contact.phone?.trim().orEmpty()
+        if (phone.isEmpty()) return emptyList()
+        val pm = app.packageManager
+        val facts = actionApps.peekPackageFacts()
+        val messaging = actionApps.installed(ActionAppKind.Messaging).filter { appInfo ->
+            val fact = facts?.get(appInfo.packageName)
+            ActionAppKind.Messaging in ActionApps.placedKinds(
+                appInfo.name,
+                appInfo.packageName,
+                fact?.category ?: ApplicationInfo.CATEGORY_UNDEFINED,
+                fact?.game == true,
+            )
+        }
+        val calling = (
+            actionApps.installed(ActionAppKind.VoiceCall) +
+                actionApps.installed(ActionAppKind.VideoCall)
+            ).distinctBy { it.packageName }
+        val byPkg = LinkedHashMap<String, Triple<String, String, Intent>>()
+        fun add(pkg: String, label: String, intent: Intent) {
+            if (pkg.isBlank() || byPkg.containsKey(pkg)) return
+            val specific = Intent(intent).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (pm.resolveActivity(specific, 0) == null) return
+            byPkg[pkg] = Triple(label.ifBlank { pkg }, pkg, specific)
+        }
+        val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}"))
+        calling.forEach { add(it.packageName, it.name, dial) }
+        val sms = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(phone)}"))
+        messaging.forEach { appInfo ->
+            val deep = chatIntent(appInfo.packageName, phone)
+            val intent = if (deep != null && pm.resolveActivity(Intent(deep).setPackage(appInfo.packageName), 0) != null) {
+                deep
+            } else {
+                sms
+            }
+            add(appInfo.packageName, appInfo.name, intent)
+        }
+        return byPkg.values.sortedBy { it.first.lowercase() }
+    }
+
+    private fun chatIntent(packageName: String, phone: String): Intent? {
+        val digits = phone.filter { it.isDigit() }
+        if (digits.isEmpty()) return null
+        val uri = when {
+            packageName.startsWith("com.whatsapp") -> Uri.parse("https://wa.me/$digits")
+            packageName.startsWith("org.telegram.messenger") -> Uri.parse("https://t.me/+$digits")
+            packageName == "org.thoughtcrime.securesms" -> Uri.parse("https://signal.me/#p/+$digits")
+            else -> return null
+        }
+        return Intent(Intent.ACTION_VIEW, uri)
+    }
+
+    suspend fun contactById(id: String): ContactEntry? = contactsRepo.byId(id)
+
+    suspend fun contactPhoto(id: String): android.graphics.Bitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val numeric = id.toLongOrNull() ?: return@withContext null
+        openContactPhoto(numeric)?.let { scaleShortcutIcon(it) }
+    }
+
+    fun makerGroups(query: String): List<ContactGroup> = contactsRepo.groups(query)
+
+    suspend fun groupPhoto(id: String): android.graphics.Bitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val numeric = id.toLongOrNull() ?: return@withContext null
+        readGroupPhoto(numeric)?.let { return@withContext scaleShortcutIcon(it) }
+        val faces = groupMemberIds(numeric).take(4).mapNotNull { openContactPhoto(it) }
+        collage(faces)?.let { scaleShortcutIcon(it) }
+    }
+
+    fun placeContactGroup(group: ContactGroup, icon: android.graphics.Bitmap?) {
+        val id = group.id.toLongOrNull() ?: return
+        val view = groupViewIntent(id)
+        finishShortcut(group.title, "", "contact-group:${group.id}", view.toUri(Intent.URI_INTENT_SCHEME), icon)
+    }
+
+    /** WhatsApp groups it has published to the launcher, with the group photo. */
+    fun makerWhatsAppGroups(query: String): List<WhatsAppGroupShortcut> {
+        if (Build.VERSION.SDK_INT < 25) return emptyList()
+        val launcherApps = app.getSystemService(android.content.pm.LauncherApps::class.java) ?: return emptyList()
+        if (!launcherApps.hasShortcutHostPermission()) return emptyList()
+        val needle = query.trim()
+        val density = app.resources.displayMetrics.densityDpi
+        var flags = android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+            android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or
+            android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+        if (Build.VERSION.SDK_INT >= 30) {
+            flags = flags or android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_CACHED
+        }
+        val pkgs = listOf("com.whatsapp", "com.whatsapp.w4b")
+        return pkgs.flatMap { pkg ->
+            val lookup = android.content.pm.LauncherApps.ShortcutQuery()
+                .setPackage(pkg)
+                .setQueryFlags(flags)
+            val list = runCatching {
+                launcherApps.getShortcuts(lookup, android.os.Process.myUserHandle())
+            }.getOrNull().orEmpty()
+            list.mapNotNull { info ->
+                val jid = info.intents?.firstNotNullOfOrNull { intent ->
+                    intent.getStringExtra("jid")?.takeIf { it.endsWith("@g.us") }
+                } ?: info.id.takeIf { it.endsWith("@g.us") }
+                if (jid == null) return@mapNotNull null
+                val title = info.shortLabel?.toString()?.trim().orEmpty()
+                    .ifBlank { info.longLabel?.toString()?.trim().orEmpty() }
+                if (title.isBlank()) return@mapNotNull null
+                if (needle.isNotBlank() && !title.contains(needle, ignoreCase = true)) return@mapNotNull null
+                val icon = runCatching { launcherApps.getShortcutIconDrawable(info, density) }.getOrNull()
+                    ?.let { drawableToBitmap(it) }
+                    ?.let { scaleShortcutIcon(it) }
+                WhatsAppGroupShortcut(pkg, info.id, title, icon)
+            }
+        }.distinctBy { it.shortcutId }.sortedBy { it.title.lowercase() }
+    }
+
+    fun placeWhatsAppGroup(group: WhatsAppGroupShortcut) {
+        val jid = group.shortcutId.takeIf { it.endsWith("@g.us") } ?: group.shortcutId
+        val view = com.madlauncher.action.WhatsAppCallBridge.conversationIntent(group.packageName, jid)
+        finishShortcut(
+            group.title,
+            group.packageName,
+            group.shortcutId,
+            view.toUri(Intent.URI_INTENT_SCHEME),
+            group.icon,
+        )
+    }
+
+    private fun drawableToBitmap(drawable: android.graphics.drawable.Drawable): android.graphics.Bitmap {
+        if (drawable is android.graphics.drawable.BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
+        val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 192
+        val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 192
+        val bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bmp)
+        drawable.setBounds(0, 0, w, h)
+        drawable.draw(canvas)
+        return bmp
+    }
+
+    private fun openContactPhoto(id: Long): android.graphics.Bitmap? {
+        val uri = android.content.ContentUris.withAppendedId(
+            android.provider.ContactsContract.Contacts.CONTENT_URI,
+            id,
+        )
+        val stream = android.provider.ContactsContract.Contacts.openContactPhotoInputStream(
+            app.contentResolver,
+            uri,
+            true,
+        ) ?: return null
+        return stream.use { android.graphics.BitmapFactory.decodeStream(it) }
+    }
+
+    /** A photo stored on the group itself, when the contacts provider has one. */
+    private fun readGroupPhoto(groupId: Long): android.graphics.Bitmap? {
+        val cursor = runCatching {
+            app.contentResolver.query(
+                android.provider.ContactsContract.Groups.CONTENT_URI,
+                null,
+                "${android.provider.ContactsContract.Groups._ID}=?",
+                arrayOf(groupId.toString()),
+                null,
+            )
+        }.getOrNull() ?: return null
+        cursor.use { rows ->
+            if (!rows.moveToFirst()) return null
+            for (column in 0 until rows.columnCount) {
+                if (rows.isNull(column)) continue
+                val name = rows.getColumnName(column).lowercase()
+                if (!name.contains("photo") && !name.contains("avatar") && name != "icon") continue
+                val type = rows.getType(column)
+                if (type == android.database.Cursor.FIELD_TYPE_BLOB) {
+                    val bytes = rows.getBlob(column) ?: continue
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { return it }
+                }
+                if (type == android.database.Cursor.FIELD_TYPE_STRING) {
+                    val value = rows.getString(column).orEmpty()
+                    if (!value.startsWith("content:") && !value.startsWith("file:")) continue
+                    val decoded = runCatching {
+                        app.contentResolver.openInputStream(Uri.parse(value))?.use {
+                            android.graphics.BitmapFactory.decodeStream(it)
+                        }
+                    }.getOrNull()
+                    if (decoded != null) return decoded
+                }
+            }
+        }
+        val photoUri = android.net.Uri.withAppendedPath(
+            android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Groups.CONTENT_URI, groupId),
+            android.provider.ContactsContract.Contacts.Photo.CONTENT_DIRECTORY,
+        )
+        return runCatching {
+            app.contentResolver.openInputStream(photoUri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+        }.getOrNull()
+    }
+
+    private fun groupMemberIds(groupId: Long): List<Long> {
+        val cursor = runCatching {
+            app.contentResolver.query(
+                android.provider.ContactsContract.Data.CONTENT_URI,
+                arrayOf(android.provider.ContactsContract.Data.CONTACT_ID),
+                "${android.provider.ContactsContract.Data.MIMETYPE}=? AND ${android.provider.ContactsContract.CommonDataKinds.GroupMembership.GROUP_ROW_ID}=?",
+                arrayOf(
+                    android.provider.ContactsContract.CommonDataKinds.GroupMembership.CONTENT_ITEM_TYPE,
+                    groupId.toString(),
+                ),
+                null,
+            )
+        }.getOrNull() ?: return emptyList()
+        val ids = LinkedHashSet<Long>()
+        cursor.use {
+            val index = it.getColumnIndex(android.provider.ContactsContract.Data.CONTACT_ID)
+            if (index < 0) return emptyList()
+            while (it.moveToNext()) {
+                val id = it.getLong(index)
+                if (id > 0) ids += id
+            }
+        }
+        return ids.toList()
+    }
+
+    private fun collage(faces: List<android.graphics.Bitmap>): android.graphics.Bitmap? {
+        val shots = faces.filter { it.width > 1 && it.height > 1 }.take(4)
+        if (shots.isEmpty()) return null
+        if (shots.size == 1) return shots[0]
+        val size = 192
+        val out = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(out)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        if (shots.size == 2) {
+            canvas.drawBitmap(shots[0], null, android.graphics.Rect(0, 0, size / 2, size), paint)
+            canvas.drawBitmap(shots[1], null, android.graphics.Rect(size / 2, 0, size, size), paint)
+        } else {
+            val half = size / 2
+            shots.forEachIndexed { index, face ->
+                val col = index % 2
+                val row = index / 2
+                canvas.drawBitmap(
+                    face,
+                    null,
+                    android.graphics.Rect(col * half, row * half, (col + 1) * half, (row + 1) * half),
+                    paint,
+                )
+            }
+        }
+        return out
+    }
+
+    private fun groupViewIntent(id: Long): Intent {
+        val candidates = listOf(
+            Intent(
+                Intent.ACTION_VIEW,
+                android.content.ContentUris.withAppendedId(android.provider.ContactsContract.Groups.CONTENT_URI, id),
+            ),
+            Intent(Intent.ACTION_VIEW, Uri.parse("content://com.android.contacts/groups/$id")),
+        )
+        val resolved = candidates.firstOrNull {
+            runCatching { app.packageManager.resolveActivity(it, 0) }.getOrNull() != null
+        }
+        return (resolved ?: candidates.first()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    fun decodeShortcutImage(uri: Uri): android.graphics.Bitmap? {
+        val source = app.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) }
+            ?: return null
+        return scaleShortcutIcon(source)
+    }
+
+    suspend fun websiteIcon(url: String): android.graphics.Bitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val host = Uri.parse(url).host?.removePrefix("www.").orEmpty()
+        if (host.isBlank()) return@withContext null
+        val sources = listOf(
+            "https://$host/apple-touch-icon.png",
+            "https://$host/favicon.ico",
+            "https://www.$host/favicon.ico",
+        )
+        for (src in sources) {
+            val bmp = runCatching {
+                val conn = java.net.URL(src).openConnection() as java.net.HttpURLConnection
+                conn.connectTimeout = 4000
+                conn.readTimeout = 4000
+                conn.instanceFollowRedirects = true
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0")
+                conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+            }.getOrNull()
+            if (bmp != null && bmp.width > 1 && bmp.height > 1) return@withContext scaleShortcutIcon(bmp)
+        }
+        null
+    }
+
+    fun browserApps(url: String): List<Triple<String, String, Intent>> {
+        val target = normalizeWebUrl(url)
+        if (target.isBlank()) return emptyList()
+        val pm = app.packageManager
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+        }
+        return pm.queryIntentActivities(probe, PackageManager.MATCH_ALL)
+            .map { it.activityInfo }
+            .distinctBy { it.packageName }
+            .filter { info ->
+                val check = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.org")).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    setPackage(info.packageName)
+                }
+                pm.queryIntentActivities(check, PackageManager.MATCH_ALL).isNotEmpty()
+            }
+            .map { info ->
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+                    setPackage(info.packageName)
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val label = info.applicationInfo.loadLabel(pm).toString().ifBlank { info.packageName }
+                Triple(label, info.packageName, intent)
+            }
+            .sortedBy { it.first.lowercase() }
+    }
+
+    fun makerMadeShortcuts(): List<HomeItem> {
+        val exact = setOf("web", "file", "intent", "activity", "launch-app")
+        val prefixes = listOf(
+            "split:", "user-command:", "contact-", "contact-group:", "mad-settings:", "mad-tool:", "mad-action:", "mad-bang:", "float-",
+        )
+        return homePages.flatMap { it.items }.filter { item ->
+            item.isFolder || (item.isShortcut && (item.activityName in exact || prefixes.any { p -> item.activityName.startsWith(p) }))
+        }
+    }
+
+    fun beginShortcutEdit(itemId: String) {
+        iconMakerEditId = itemId
+        iconMakerPackage = null
+        iconMakerOpen = true
+    }
+
+    fun clearShortcutEdit() {
+        iconMakerEditId = null
+    }
+
+    fun normalizeWebUrl(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return if (trimmed.contains("://")) trimmed else "https://$trimmed"
+    }
+
+    fun placeWebShortcut(url: String, packageName: String, intent: Intent, icon: android.graphics.Bitmap?) {
+        val target = normalizeWebUrl(url)
+        if (target.isBlank()) return
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        viewModelScope.launch {
+            val art = icon ?: websiteIcon(target)
+            val host = Uri.parse(target).host?.removePrefix("www.").orEmpty().ifBlank { target }
+            finishShortcut(host, packageName, "web", intent.toUri(Intent.URI_INTENT_SCHEME), art)
+        }
+    }
+
+    fun placeContactOpen(
+        contact: ContactEntry,
+        appLabel: String,
+        packageName: String,
+        intent: Intent,
+        icon: android.graphics.Bitmap? = null,
+    ) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val who = contact.name.trim().ifBlank { appLabel }
+        val title = if (appLabel.isBlank() || appLabel.equals(who, ignoreCase = true)) who else "$appLabel to $who"
+        val key = contact.id.takeIf { it.isNotBlank() }?.let { "contact-open:$it" } ?: "contact-open"
+        finishShortcut(title, packageName, key, intent.toUri(Intent.URI_INTENT_SCHEME), icon)
+    }
+
+    private fun scaleShortcutIcon(source: android.graphics.Bitmap): android.graphics.Bitmap {
+        val max = 192
+        val largest = maxOf(source.width, source.height)
+        if (largest <= max) return source
+        val scale = max.toFloat() / largest
+        return android.graphics.Bitmap.createScaledBitmap(
+            source,
+            (source.width * scale).toInt().coerceAtLeast(1),
+            (source.height * scale).toInt().coerceAtLeast(1),
+            true,
+        )
+    }
+
+    fun placeContactAction(contact: ContactEntry, action: String) {
+        val intent = when (action) {
+            "call" -> contact.phone?.let { Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(it)}")) }
+            "sms" -> contact.phone?.let { Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(it)}")) }
+            "email" -> contact.email?.let { Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${Uri.encode(it)}")) }
+            else -> null
+        } ?: return
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        finishShortcut(contact.name, "", "contact-$action", intent.toUri(Intent.URI_INTENT_SCHEME))
+    }
+
+    fun bindContactApp(contact: ContactEntry, packageName: String, combo: UserShortcutCombo) {
+        val phrase = nextShortcutPhrase()
+        val error = addUserShortcut(
+            phrases = listOf(phrase),
+            packageName = packageName,
+            kind = UserShortcutKind.COMBO,
+            combo = combo,
+            contact = UserShortcutContact.from(contact),
+        )
+        if (error != null) {
+            showToast(error)
+            return
+        }
+        val shortcut = userShortcuts.lastOrNull { it.packageName == packageName && it.contact?.id == contact.id }
+            ?: userShortcuts.lastOrNull()
+            ?: return
+        val appLabel = apps.firstOrNull { it.packageName == packageName }?.label ?: packageName
+        finishShortcut(shortcut.homeLabel(appLabel), packageName, "user-command:${shortcut.id}")
+    }
+
+    fun placeIntentShortcut(title: String, intent: Intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val name = title.trim().ifBlank { intent.action?.substringAfterLast('.').orEmpty() }.ifBlank { "Shortcut" }
+        finishShortcut(name, intent.`package`.orEmpty(), "intent", intent.toUri(Intent.URI_INTENT_SCHEME))
+    }
+
+    fun placeNamedShortcut(title: String, packageName: String, activityName: String, intentUri: String = "") {
+        finishShortcut(title, packageName, activityName, intentUri)
+    }
+
+    fun appShortcutRows(packageName: String): List<Pair<String, String>> {
+        if (Build.VERSION.SDK_INT < 25) return emptyList()
+        val launcherApps = app.getSystemService(android.content.pm.LauncherApps::class.java) ?: return emptyList()
+        val query = android.content.pm.LauncherApps.ShortcutQuery().apply {
+            setPackage(packageName)
+            setQueryFlags(
+                android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                    android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                    android.content.pm.LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED,
+            )
+        }
+        val list = runCatching {
+            launcherApps.getShortcuts(query, android.os.Process.myUserHandle())
+        }.getOrNull().orEmpty()
+        return list.map { shortcut ->
+            (shortcut.shortLabel?.toString() ?: shortcut.id) to shortcut.id
+        }
+    }
+
+    fun placeLauncherShortcut(packageName: String, shortcutId: String, label: String) {
+        finishShortcut(label, packageName, shortcutId)
+    }
+
+    fun placeSplitShortcut(first: LaunchableApp, second: LaunchableApp) {
+        finishShortcut(
+            "${first.label} | ${second.label}",
+            first.packageName,
+            "split:${first.packageName}|${second.packageName}",
+        )
+    }
+
+    fun placeFileShortcut(uri: Uri, name: String) {
+        runCatching {
+            app.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val intent = Intent(Intent.ACTION_VIEW).setData(uri).addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        )
+        val title = name.ifBlank { fileDisplayName(uri) }.ifBlank { "File" }
+        viewModelScope.launch {
+            val icon = withContext(Dispatchers.IO) { runCatching { imageShortcutIcon(uri) }.getOrNull() }
+            finishShortcut(title, "", "file", intent.toUri(Intent.URI_INTENT_SCHEME), icon)
+        }
+    }
+
+    /** Fills in a picture for an image file shortcut that was saved before thumbnails. */
+    fun cacheFileShortcutIcon(id: String) {
+        if (!fileIconTried.add(id)) return
+        val item = homeItem(id) ?: return
+        if (item.activityName != "file" || item.iconPath.isNotBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val uri = runCatching {
+                Intent.parseUri(item.intentUri, Intent.URI_INTENT_SCHEME).data
+            }.getOrNull() ?: return@launch
+            val icon = runCatching { imageShortcutIcon(uri) }.getOrNull() ?: return@launch
+            val path = com.madlauncher.pin.PinShortcutHelper.saveIcon(app, item.id, icon)
+            withContext(Dispatchers.Main) {
+                val current = homeItem(id) ?: return@withContext
+                if (current.iconPath.isNotBlank()) return@withContext
+                homePages = homePages.map { page ->
+                    page.copy(items = page.items.map { if (it.id == id) it.copy(iconPath = path) else it })
+                }
+                store.homePages = homePages
+            }
+        }
+    }
+
+    private val fileIconTried = HashSet<String>()
+
+    private fun fileDisplayName(uri: Uri): String {
+        return runCatching {
+            app.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+        }.getOrNull().orEmpty()
+    }
+
+    private fun imageShortcutIcon(uri: Uri): android.graphics.Bitmap? {
+        if (!isImageFile(uri)) return null
+        val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        app.contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        val largest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (largest / sample > 384) sample *= 2
+        val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        val decoded = app.contentResolver.openInputStream(uri)?.use {
+            android.graphics.BitmapFactory.decodeStream(it, null, opts)
+        } ?: return null
+        return scaleShortcutIcon(decoded)
+    }
+
+    private fun isImageFile(uri: Uri): Boolean {
+        val type = app.contentResolver.getType(uri)?.lowercase().orEmpty()
+        if (type.startsWith("image/")) return true
+        val ext = fileDisplayName(uri).substringAfterLast('.', "").lowercase()
+        return ext in setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "bmp")
+    }
+
+    fun placeShortcutFolder(title: String, picked: List<LaunchableApp>) {
+        if (picked.size < 2) {
+            showToast(overlayString(R.string.shortcut_folder_need_two))
+            return
+        }
+        if (navShortcutEditKind != null) {
+            finishShortcut(
+                title.trim().ifBlank { "Folder" },
+                "",
+                "mad-folder",
+                picked.distinctBy { it.packageName }.joinToString("|") { it.packageName },
+            )
+            return
+        }
+        val edit = iconMakerEditId?.let { homeItem(it) }
+        if (edit?.isFolder == true) {
+            val next = edit.copy(
+                title = title.trim().ifBlank { edit.title.ifBlank { "Folder" } },
+                folderApps = picked.distinctBy { it.packageName }.map { FolderApp.from(it) },
+            )
+            homePages = homePages.map { page -> page.copy(items = page.items.map { if (it.id == edit.id) next else it }) }
+            store.homePages = homePages
+            showToast(overlayString(R.string.shortcut_updated))
+            closeIconMaker()
+            return
+        }
+        val page = homePages.getOrNull(homePageIndex) ?: return
+        if (page.kind != HomePageKind.EMPTY) {
+            showToast(overlayString(R.string.shortcut_need_empty_page))
+            return
+        }
+        val cell = firstEmptyCell(page, 1, 1)
+        if (cell == null) {
+            showToast(overlayString(R.string.shortcut_page_full))
+            return
+        }
+        val folder = HomeItem(
+            id = "f${System.currentTimeMillis()}",
+            kind = "folder",
+            title = title.trim().ifBlank { "Folder" },
+            col = cell.first,
+            row = cell.second,
+            folderApps = picked.distinctBy { it.packageName }.map { FolderApp.from(it) },
+        )
+        replacePage(homePageIndex, page.copy(items = page.items + folder))
+        homeEditMode = false
+        showToast(overlayString(R.string.shortcut_added))
+        closeIconMaker()
+    }
+
+    fun previewSplit(first: LaunchableApp, second: LaunchableApp) {
+        launchSplitApps(first.packageName, second.packageName)
+    }
+
+    private fun launchSplitApps(first: String, second: String) {
+        val pm = app.packageManager
+        if (pm.getLaunchIntentForPackage(first) == null || pm.getLaunchIntentForPackage(second) == null) {
+            showToast(overlayString(R.string.shortcut_missing))
+            return
+        }
+        appDrawerOpen = false
+        app.startActivity(
+            Intent(app, com.madlauncher.SplitScreenActivity::class.java)
+                .putExtra(com.madlauncher.SplitScreenActivity.EXTRA_FIRST, first)
+                .putExtra(com.madlauncher.SplitScreenActivity.EXTRA_SECOND, second)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    }
+
+    private fun nextShortcutPhrase(): String {
+        val used = userShortcuts.flatMap { it.phrases }.map { it.lowercase() }.toSet()
+        for (n in 1..99) {
+            if (n.toString() !in used) return n.toString()
+        }
+        return "p${System.currentTimeMillis() % 10000}"
+    }
+
+    private fun finishShortcut(
+        title: String,
+        packageName: String,
+        activityName: String,
+        intentUri: String = "",
+        icon: android.graphics.Bitmap? = null,
+    ) {
+        val navKind = navShortcutEditKind
+        if (navKind != null) {
+            val slots = appearanceSettings.navShortcutSlots.map { slot ->
+                if (slot.kind == navKind) {
+                    slot.copy(
+                        action = activityName,
+                        title = title,
+                        packageName = packageName,
+                        intentUri = intentUri,
+                    )
+                } else {
+                    slot
+                }
+            }
+            applyAppearance(appearanceSettings.copy(navShortcutSlots = slots))
+            appearanceDraft = appearanceSettings
+            com.madlauncher.NavShortcutBridge.requestLayout()
+            showToast(overlayString(R.string.shortcut_updated))
+            closeIconMaker()
+            return
+        }
+        val existing = iconMakerEditId?.let { homeItem(it) }
+        if (existing != null && existing.isShortcut) {
+            val path = icon?.let { com.madlauncher.pin.PinShortcutHelper.saveIcon(app, existing.id, it) } ?: existing.iconPath
+            val next = existing.copy(
+                title = title.ifBlank { existing.title },
+                packageName = packageName,
+                activityName = activityName,
+                intentUri = intentUri,
+                iconPath = path,
+            )
+            homePages = homePages.map { page -> page.copy(items = page.items.map { if (it.id == existing.id) next else it }) }
+            store.homePages = homePages
+            showToast(overlayString(R.string.shortcut_updated))
+            closeIconMaker()
+            return
+        }
+        val id = "sc${System.currentTimeMillis()}"
+        val path = icon?.let { com.madlauncher.pin.PinShortcutHelper.saveIcon(app, id, it) }.orEmpty()
+        if (placeHomeShortcut(title, packageName, activityName, intentUri, id, path)) closeIconMaker()
+    }
+
+    private fun launchMadeShortcut(item: HomeItem): Boolean {
+        val name = item.activityName
+        when {
+            name.startsWith("mad-settings:") -> {
+                val route = com.madlauncher.ui.settings.SettingsRoute.entries
+                    .firstOrNull { it.name == name.removePrefix("mad-settings:") }
+                    ?: com.madlauncher.ui.settings.SettingsRoute.HUB
+                openSettingsRoute(route)
+            }
+            name.startsWith("mad-tool:") -> {
+                closeActionBox()
+                com.madlauncher.tool.ToolApps.launch(app, name.removePrefix("mad-tool:"))
+            }
+            name == "mad-shade:notifications" || name == "mad-gesture:NOTIFICATIONS" -> openStockShade("notifications")
+            name == "mad-shade:quicksettings" || name == "mad-gesture:QUICK_SETTINGS" -> openStockShade("quicksettings")
+            name.startsWith("mad-gesture:") -> {
+                val id = runCatching { com.madlauncher.data.GestureActionId.valueOf(name.removePrefix("mad-gesture:")) }.getOrNull()
+                if (id != null) runGestureAction(id)
+            }
+            name.startsWith("mad-folder") -> openNavFolder(item.title, item.intentUri)
+            name.startsWith("mad-action:timer") -> launchTimer(name.removePrefix("mad-action:timer:").toIntOrNull() ?: 0)
+            name.startsWith("mad-action:alarm") -> {
+                val parts = name.removePrefix("mad-action:alarm:").split(":")
+                launchAlarm(parts.getOrNull(0)?.toIntOrNull(), parts.getOrNull(1)?.toIntOrNull())
+            }
+            name == "mad-action:power" -> openPowerMenu()
+            name.startsWith("mad-bang:") -> runBangShortcut(name.removePrefix("mad-bang:"), item.intentUri)
+            name == "float-app" -> startFloating(app.packageManager.getLaunchIntentForPackage(item.packageName))
+            name == "float-web" -> {
+                val intent = runCatching { Intent.parseUri(item.intentUri, Intent.URI_INTENT_SCHEME) }.getOrNull()
+                startFloating(intent)
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    private fun launchTimer(seconds: Int) {
+        val intent = Intent(android.provider.AlarmClock.ACTION_SET_TIMER).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (seconds > 0) {
+            intent.putExtra(android.provider.AlarmClock.EXTRA_LENGTH, seconds)
+            intent.putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+        }
+        runCatching { app.startActivity(intent) }.onFailure { showToast(overlayString(R.string.shortcut_missing)) }
+    }
+
+    private fun launchAlarm(hour: Int?, minute: Int?) {
+        val intent = Intent(android.provider.AlarmClock.ACTION_SET_ALARM).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (hour != null && minute != null) {
+            intent.putExtra(android.provider.AlarmClock.EXTRA_HOUR, hour)
+            intent.putExtra(android.provider.AlarmClock.EXTRA_MINUTES, minute)
+        }
+        runCatching { app.startActivity(intent) }.onFailure { showToast(overlayString(R.string.shortcut_missing)) }
+    }
+
+    private fun openPowerMenu() {
+        val service = com.madlauncher.a11y.MadAccessibilityService.instance
+        val opened = service?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) == true
+        if (!opened) showToast(overlayString(R.string.shortcut_power_needs_access))
+    }
+
+    private fun runBangShortcut(word: String, query: String) {
+        val phrase = word.removePrefix("!").trim()
+        val custom = customBangs.firstOrNull { it.phrase.equals(phrase, ignoreCase = true) }
+        if (custom != null && custom.searchUrl.isNotBlank()) {
+            val url = CustomBang.applyUrl(custom.searchUrl, query)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { app.startActivity(intent) }.onFailure { showToast(overlayString(R.string.shortcut_missing)) }
+            return
+        }
+        if (custom != null && custom.packageName.isNotBlank()) {
+            if (query.isBlank()) {
+                runCatching { intents.launchPackage(custom.packageName) }
+            } else {
+                intents.searchInApp(custom.packageName, query, emptyList(), assisted = true)
+            }
+            return
+        }
+        val entry = BangCatalog.exact(phrase)
+        if (entry != null && query.isNotBlank()) {
+            runCatalogBang(entry, query)
+            return
+        }
+        openActionBox()
+        onQueryChange(if (query.isBlank()) "!$phrase" else "!$phrase $query")
+    }
+
+    private fun startFloating(intent: Intent?) {
+        if (intent == null) {
+            showToast(overlayString(R.string.shortcut_missing))
+            return
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        val options = android.app.ActivityOptions.makeBasic()
+        runCatching {
+            val method = android.app.ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+            method.invoke(options, 5)
+        }
+        appDrawerOpen = false
+        runCatching { app.startActivity(intent, options.toBundle()) }
+            .onFailure { showToast(overlayString(R.string.shortcut_float_failed)) }
+    }
+
+    private fun placeHomeShortcut(
+        title: String,
+        packageName: String,
+        activityName: String,
+        intentUri: String = "",
+        id: String = "sc${System.currentTimeMillis()}",
+        iconPath: String = "",
+    ): Boolean {
+        val page = homePages.getOrNull(homePageIndex) ?: return false
+        if (page.kind != HomePageKind.EMPTY) {
+            showToast(overlayString(R.string.shortcut_need_empty_page))
+            return false
+        }
+        val cell = firstEmptyCell(page, 1, 1)
+        if (cell == null) {
+            showToast(overlayString(R.string.shortcut_page_full))
+            return false
+        }
+        val item = HomeItem(
+            id = id,
+            kind = "shortcut",
+            packageName = packageName,
+            activityName = activityName,
+            title = title,
+            col = cell.first,
+            row = cell.second,
+            intentUri = intentUri,
+            iconPath = iconPath,
+        )
+        replacePage(homePageIndex, page.copy(items = page.items + item))
+        homeEditMode = false
+        appMenu = null
+        showToast(overlayString(R.string.shortcut_added))
+        return true
+    }
+
+    private fun runPlacedUserCommand(id: String) {
+        val shortcut = userShortcuts.firstOrNull { it.id == id }
+        if (shortcut == null) {
+            showToast(overlayString(R.string.shortcut_missing))
+            return
+        }
+        val contact = shortcut.contact
+        if (shortcut.isCombo && shortcut.combo != null && contact != null && contact.isPresent) {
+            runQuickCombo(
+                ActionCommand.QuickCombo(
+                    combo = shortcut.combo,
+                    packageName = shortcut.packageName,
+                    contactId = contact.id,
+                    contactName = contact.name,
+                    contactPhone = contact.phone,
+                    contactEmail = contact.email,
+                ),
+            )
+            return
+        }
+        runUserShortcut(shortcut.packageName, "")
     }
 
     fun matchingLaunchApps(query: String): List<LaunchableApp> {
@@ -5452,7 +8145,109 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun pickSearchScope(app: ResolvedSearchApp) {
+        if (isSearchDisabled(app.app.packageName)) {
+            showToast(overlayString(R.string.bang_mark_disabled))
+            closeActionBox()
+            return
+        }
+        if (usesEmptyBang(app.app.packageName)) {
+            openEmptyBang(app.app.packageName, actionQuery)
+            return
+        }
         searchScope = app
+        aiAskArmed = false
+        bangScope = null
+        revealedFamily = null
+        searchPick = null
+        composeApp = null
+        composeKind = null
+        composeContact = null
+        actionQuery = ""
+        if (app.def.contactSearch || ActionApps.needsContactSearch(app.app.packageName, app.app.label)) {
+            refreshChats()
+            schedulePeople("")
+        }
+    }
+
+    /** One-shot: learn chat names from notifications so WhatsApp groups show in people search. */
+    private fun ensureChatPeopleSearch() {
+        if (store.chatPeopleSearchV1) return
+        store.chatPeopleSearchV1 = true
+        store.chatFromNotifications = true
+        chatFromNotifications = true
+    }
+
+    /** Pin the app and open its language list. Enter still searches the base language. */
+    fun revealAppFamily(app: ResolvedSearchApp) {
+        pickSearchScope(app)
+        val seed = app.def.keywords.mapNotNull { BangCatalog.exact(it) }.maxByOrNull { it.rank }
+        val parent = seed?.let { BangList.familyParent(it) }
+        if (parent != null && BangList.subBangs(parent).isNotEmpty()) revealedFamily = parent
+    }
+
+    fun pickBangScope(entry: BangEntry) {
+        val parent = BangList.familyParent(entry)
+        bangScope = if (parent != null && !BangList.isLanguageEdition(entry)) parent else entry
+        searchScope = null
+        revealedFamily = parent?.takeIf { BangList.subBangs(it).isNotEmpty() }
+        composeApp = null
+        composeKind = null
+        composeContact = null
+    }
+
+    /** A language row. An app handoff keeps the app and points its search at that language. */
+    fun pickLanguage(entry: BangEntry) {
+        val scope = searchScope
+        if (scope != null) {
+            searchScope = scope.copy(
+                def = scope.def.copy(searchUrl = { query -> BangCatalog.apply(entry, query) }),
+            )
+            revealedFamily = BangList.familyParent(entry)
+            return
+        }
+        pickBangScope(entry)
+    }
+
+    fun clearSearchTarget() {
+        searchScope = null
+        aiAskArmed = false
+        bangScope = null
+        revealedFamily = null
+        searchPick = null
+    }
+
+    /** Pin a language. An installed app for that site searches in the app; otherwise the bang. */
+    fun pinSearchLanguage(entry: BangEntry) {
+        val parent = BangList.familyParent(entry) ?: entry
+        val app = SearchableApps.bangLinks(apps).apps.firstOrNull { resolved ->
+            resolved.def.keywords.any { kw ->
+                val known = BangCatalog.exact(kw) ?: return@any false
+                (BangList.familyParent(known)?.trigger ?: known.trigger) == parent.trigger
+            }
+        }
+        searchPick = entry
+        revealedFamily = null
+        composeApp = null
+        composeKind = null
+        composeContact = null
+        actionQuery = ""
+        if (app != null) {
+            searchScope = app.copy(
+                def = app.def.copy(searchUrl = { query -> BangCatalog.apply(entry, query) }),
+            )
+            bangScope = null
+        } else {
+            bangScope = entry
+            searchScope = null
+        }
+    }
+
+    /** Pin a bang that is not a language choice. */
+    fun pinBang(entry: BangEntry) {
+        searchPick = entry
+        bangScope = entry
+        searchScope = null
+        revealedFamily = null
         composeApp = null
         composeKind = null
         composeContact = null
@@ -5468,6 +8263,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         spaceShortcutId = null
         pendingUserShortcutPkg = null
         searchScope = null
+        bangScope = null
         actionQuery = ""
         recipientQuery = ""
         callContactQuery = ""
@@ -5499,7 +8295,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private fun commitListFirstApp(kind: ActionAppKind, app: InstalledActionApp) {
         when (kind) {
             ActionAppKind.Messaging, ActionAppKind.Email -> pickAtApp(app)
-            ActionAppKind.Social -> pickApp(ActionAppKind.Social, app)
+            ActionAppKind.Social -> {
+                val poster = postApps("").firstOrNull()
+                if (poster == null) {
+                    showToast("No apps for that command")
+                    return
+                }
+                pickApp(ActionAppKind.Social, poster)
+            }
             ActionAppKind.VoiceCall -> pickCallApp(ActionAppKind.VoiceCall, app, "")
             ActionAppKind.VideoCall -> pickCallApp(ActionAppKind.VideoCall, app, "")
             ActionAppKind.Ai, ActionAppKind.Nav, ActionAppKind.Notes,
@@ -5509,6 +8312,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 composeApp = app
                 composeContact = null
             }
+            ActionAppKind.Game -> launchActionApp(app)
         }
     }
 
@@ -5531,10 +8335,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     actionQuery = ""
                     return
                 }
+                if (!FriendlyApps.canSearch(app.packageName)) {
+                    launchApp(app)
+                    closeActionBox()
+                    return
+                }
                 pickSearchScope(resolvedSearchFor(shortcut, app))
                 if (payload.isNotBlank()) actionQuery = payload
             }
             SpaceAddon.NAV -> {
+                val navApp = resolveCommonApp(shortcut)
+                if (navApp != null && !FriendlyApps.canSearch(navApp.packageName)) {
+                    launchApp(navApp)
+                    closeActionBox()
+                    return
+                }
                 if (payload.isBlank()) {
                     beginInAppSearch(shortcut, placeSearch = true)
                     return
@@ -5628,6 +8443,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 actionQuery = payload
             }
             SpaceAddon.POST -> {
+                val posted = resolveCommonApp(shortcut)
+                if (posted != null && !FriendlyApps.canPost(posted.packageName)) {
+                    launchApp(posted)
+                    closeActionBox()
+                    return
+                }
                 if (payload.isBlank()) {
                     beginInAppSearch(shortcut)
                     return
@@ -5649,13 +8470,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun resolveCommonApp(shortcut: CommonAppShortcut): LaunchableApp? {
         val allowed = apps.filter { !WeatherLaunchGuard.isBlocked(it.packageName) }
-        allowed.firstOrNull { it.packageName in shortcut.packages }
-            ?.let { return it }
-        allowed.firstOrNull { app ->
-            shortcut.labels.any { lab -> app.label.equals(lab, ignoreCase = true) }
-        }?.let { return it }
-        val fromCategory = categoryPackage(shortcut.category) ?: return null
-        return allowed.firstOrNull { it.packageName == fromCategory }
+        for (pkg in shortcut.packages) {
+            allowed.firstOrNull { it.packageName == pkg }?.let { return it }
+        }
+        val labeled = allowed.filter { app ->
+            !com.madlauncher.action.UnofficialApps.isUnofficial(app.packageName) &&
+                shortcut.labels.any { lab -> app.label.equals(lab, ignoreCase = true) }
+        }
+        com.madlauncher.action.OfficialApps.prefer(labeled) { it.packageName }?.let { return it }
+        val best = com.madlauncher.action.OfficialApps.prefer(categoryPackages(shortcut.category)) { it }
+            ?: return null
+        return allowed.firstOrNull { it.packageName == best }
+    }
+
+    /** Every app that handles the category, so a phone-maker default does not hide Google's. */
+    private fun categoryPackages(category: String?): List<String> {
+        val cat = category?.takeIf { it.isNotBlank() } ?: return emptyList()
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(cat)
+        val pm = getApplication<Application>().packageManager
+        val queried = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                pm.queryIntentActivities(intent, android.content.pm.PackageManager.ResolveInfoFlags.of(android.content.pm.PackageManager.MATCH_ALL.toLong()))
+            } else {
+                pm.queryIntentActivities(intent, android.content.pm.PackageManager.MATCH_ALL)
+            }
+        }.getOrDefault(emptyList()).mapNotNull { it.activityInfo?.packageName }
+        val found = queried.filter { it.isNotBlank() && !WeatherLaunchGuard.isBlocked(it) }.distinct()
+        if (found.isNotEmpty()) return found
+        return listOfNotNull(categoryPackage(cat))
     }
 
     private fun categoryPackage(category: String?): String? {
@@ -5755,28 +8597,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     private fun runCommonShortcut(cmd: ActionCommand.OpenCommonApp) {
         val shortcut = CommonAppShortcuts.byId(cmd.shortcutId) ?: return
-        val payload = cmd.payload.trim()
-        if (payload.isEmpty()) {
-            launchCommonApp(shortcut)
-            return
-        }
-        beginCommonAddon(shortcut, payload)
-        when (shortcut.addon) {
-            SpaceAddon.SEARCH -> if (actionQuery.isNotBlank()) searchInScope()
-            SpaceAddon.POST -> Unit
-            SpaceAddon.NAV -> {
-                val dest = CommandDetector.stripNavToPrefix(payload)
-                val target = resolveActionApp(shortcut, ActionAppKind.Nav)
-                    ?: composeApp.takeIf { composeKind == ActionAppKind.Nav }
-                if (target != null) navigateWith(target, dest)
-                else showToast("No maps app installed")
-            }
-            SpaceAddon.CALC, SpaceAddon.CALL, SpaceAddon.CHAT, SpaceAddon.EMAIL,
-            SpaceAddon.CONTACTS, SpaceAddon.REMINDER, SpaceAddon.SCHEDULE,
-            SpaceAddon.TRANSLATE, SpaceAddon.AI, SpaceAddon.NOTE,
-            -> Unit
-            SpaceAddon.OPEN -> launchCommonApp(shortcut)
-        }
+        launchCommonApp(shortcut)
     }
 
     private fun launchCommonApp(shortcut: CommonAppShortcut) {
@@ -5810,12 +8631,54 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun clearSearchScope() {
         searchScope = null
+        bangScope = null
     }
 
     fun searchInScope() {
         val scope = searchScope ?: return
         val q = actionQuery.trim()
         if (q.isEmpty()) return
+        if (aiAskArmed) {
+            val agent = com.madlauncher.action.AiAgents.forPackage(scope.app.packageName)
+            if (agent != null) {
+                val installed = resolveInstalledAi(agent)
+                if (installed != null) askAi(installed, q) else openAiAskInBrowser(agent, q)
+                return
+            }
+        }
+        val entry = searchEntries.firstOrNull { it.owns(scope.app.packageName) && it.status == SearchStatus.OK }
+        val contact = scope.def.contactSearch ||
+            entry?.mode == SearchMode.CONTACT ||
+            MessagingSearch.isContactTarget(scope.app.packageName)
+        if (contact) {
+            runMessagingQuery(scope.app.packageName, q)
+            return
+        }
+        if (entry != null && entry.template.isNotBlank()) {
+            rememberSearch(entry.keyword.ifBlank { scope.app.packageName }, q)
+            openSearchTemplate(entry, scope.app.packageName, q)
+            return
+        }
+        rememberSearch(scope.app.packageName, q)
+        val agent = com.madlauncher.action.AiAgents.forPackage(scope.app.packageName)
+        if (agent != null) {
+            val installed = resolveInstalledAi(agent)
+            if (installed != null) askAi(installed, q) else openAiAskInBrowser(agent, q)
+            return
+        }
+        if (scope.app.packageName.contains("whatsapp", ignoreCase = true)) {
+            val result = runCatching { intents.openBangInWhatsApp(scope.app.packageName, q) }
+                .getOrDefault(SearchInAppResult.Failed)
+            when (result) {
+                is SearchInAppResult.AssistedClipboard ->
+                    showToast("Copied \"$q\" — paste into ${scope.def.displayName}")
+                is SearchInAppResult.Failed ->
+                    showToast("Couldn't open ${scope.def.displayName}")
+                else -> Unit
+            }
+            closeActionBox()
+            return
+        }
         val result = runCatching {
             intents.searchInApp(
                 packageName = scope.app.packageName,
@@ -5833,6 +8696,1188 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             else -> Unit
         }
         closeActionBox()
+    }
+
+    fun isTypedSearch(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("!") || trimmed.startsWith("!+")) return false
+        val word = trimmed.removePrefix("!").trim().substringBefore(' ').substringBefore('\t').lowercase()
+        if (word.isEmpty()) return false
+        if (customBangs.any { it.phrase.equals(word, ignoreCase = true) }) return true
+        if (searchEntries.any { it.keyword.equals(word, ignoreCase = true) }) return true
+        if (searchableApps.any { app ->
+                app.def.keywords.any { it.equals(word, ignoreCase = true) } ||
+                    app.app.label.equals(word, ignoreCase = true)
+            }
+        ) return true
+        return BangCatalog.exact(word) != null
+    }
+
+    fun rankedSearches(query: String): List<RankedSearch> {
+        bangCatalogRev
+        val needle = query.trim().removePrefix("!").trim()
+        if (needle.isBlank()) return emptyList()
+        val fromCatalog = searchableApps.map { resolved ->
+            RankedApp(
+                packageName = resolved.app.packageName,
+                label = resolved.app.label,
+                keywords = resolved.def.keywords + listOf(resolved.def.displayName, resolved.app.label),
+                host = runCatching { BangRank.hostOf(resolved.def.searchUrl("a")) }.getOrDefault(""),
+            )
+        }
+        val fromUser = searchEntries.mapNotNull { entry ->
+            val app = apps.firstOrNull { entry.owns(it.packageName) } ?: return@mapNotNull null
+            RankedApp(
+                packageName = app.packageName,
+                label = app.label.ifBlank { entry.appLabel },
+                keywords = listOf(entry.keyword, entry.appLabel).filter { it.isNotBlank() },
+                host = BangRank.hostOf(entry.template),
+            )
+        }
+        return BangRank.rank(needle, fromCatalog + fromUser, BangList.search(needle, 40), store.bangUseCounts)
+            .map { hit ->
+                val agent = hit.packageName?.let { com.madlauncher.action.AiAgents.forPackage(it) }
+                    ?: return@map hit
+                hit.copy(
+                    title = "Ask ${agent.label}",
+                    keyword = com.madlauncher.action.AiAgents.trigger(agent),
+                )
+            }
+    }
+
+    fun scopeChipLabel(): String {
+        val scope = searchScope ?: return ""
+        val agent = com.madlauncher.action.AiAgents.forPackage(scope.app.packageName) ?: return scope.app.label
+        return "Ask ${agent.label}"
+    }
+
+    fun recentSearches(key: String): List<String> = store.searchHistory[key].orEmpty()
+
+    fun pickRankedSearch(hit: RankedSearch) {
+        val pkg = hit.packageName
+        if (pkg != null) {
+            val resolved = searchableApps.firstOrNull { it.app.packageName == pkg || pkg in it.def.packages }
+                ?: apps.firstOrNull { it.packageName == pkg }?.let { app ->
+                    searchEntries.firstOrNull { it.owns(pkg) }?.let { searchEntryApp(app, it) }
+                }
+            if (resolved != null) {
+                noteBangUse(hit.keyword)
+                pickSearchScope(resolved)
+                aiAskArmed = com.madlauncher.action.AiAgents.owns(pkg)
+                return
+            }
+        }
+        val entry = hit.entry ?: hit.keyword.let { BangCatalog.exact(it) }
+        if (entry != null) {
+            noteBangUse(entry.trigger)
+            val app = searchableApps.firstOrNull { resolved ->
+                resolved.def.keywords.any { it.equals(entry.trigger, ignoreCase = true) }
+            }
+            if (app != null) pickSearchScope(app) else pinBang(entry)
+        }
+    }
+
+    private fun tryRunTypedSearch(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (!trimmed.startsWith("!") || trimmed.startsWith("!+")) return false
+        val inline = SearchableApps.parseInlineSearch(trimmed, searchableApps)
+        if (inline != null) {
+            val (resolved, query) = inline
+            noteBangUse(resolved.def.keywords.firstOrNull().orEmpty())
+            if (resolved.def.contactSearch || MessagingSearch.isContactTarget(resolved.app.packageName)) {
+                runMessagingQuery(resolved.app.packageName, query)
+            } else {
+                rememberSearch(resolved.def.keywords.firstOrNull().orEmpty(), query)
+                runInlineAppSearch(resolved, query)
+            }
+            return true
+        }
+        val custom = CustomBang.match(trimmed, customBangs)
+        if (custom != null) {
+            runCustomBang(custom.first, custom.second)
+            return true
+        }
+        val body = trimmed.removePrefix("!").trim()
+        val word = body.substringBefore(' ').substringBefore('\t').lowercase()
+        if (word.isEmpty()) return false
+        val user = searchEntries.firstOrNull { it.keyword.equals(word, ignoreCase = true) }
+        val bang = BangCatalog.exact(word)
+        val appKeyword = searchableApps.any { app -> app.def.keywords.any { it.equals(word, ignoreCase = true) } }
+        if (user == null && bang == null && !appKeyword) return false
+        val rest = body.substringAfter(' ', "").trim()
+        if (rest.isBlank()) {
+            val emptyApp = searchableApps.firstOrNull { resolved ->
+                usesEmptyBang(resolved.app.packageName) &&
+                    resolved.def.keywords.any { it.equals(word, ignoreCase = true) }
+            }
+            if (emptyApp != null) {
+                noteBangUse(word)
+                openEmptyBang(emptyApp.app.packageName, "")
+            }
+            return true
+        }
+        if (user != null) {
+            val app = apps.firstOrNull { user.owns(it.packageName) }
+            if (app != null && (user.mode == SearchMode.CONTACT || MessagingSearch.isContactTarget(app.packageName))) {
+                runMessagingQuery(app.packageName, rest)
+            } else if (user.template.isNotBlank()) {
+                rememberSearch(word, rest)
+                openSearchTemplate(user, user.packageName, rest)
+            } else if (app != null) {
+                runAdHocAppSearch(app, rest)
+            }
+            return true
+        }
+        val askAgent = com.madlauncher.action.AiAgents.agentFor(word)
+        if (askAgent != null) {
+            noteBangUse(word)
+            val installed = resolveInstalledAi(askAgent)
+            if (installed != null) askAi(installed, rest) else openAiAskInBrowser(askAgent, rest)
+            return true
+        }
+        val app = searchableApps.firstOrNull { resolved ->
+            resolved.def.keywords.any { it.equals(word, ignoreCase = true) }
+        }
+        if (app != null) {
+            noteBangUse(word)
+            if (app.def.contactSearch || MessagingSearch.isContactTarget(app.app.packageName)) {
+                runMessagingQuery(app.app.packageName, rest)
+            } else {
+                rememberSearch(word, rest)
+                runInlineAppSearch(app, rest)
+            }
+            return true
+        }
+        if (bang == null) return false
+        val linked = SearchableApps.appForBang(apps, bang)
+        noteBangUse(word)
+        if (linked != null && (linked.def.contactSearch || MessagingSearch.isContactTarget(linked.app.packageName))) {
+            runMessagingQuery(linked.app.packageName, rest)
+            return true
+        }
+        if (linked != null) {
+            rememberSearch(word, rest)
+            runInlineAppSearch(linked, rest)
+            return true
+        }
+        rememberSearch(word, rest)
+        runCatalogBang(bang, rest)
+        return true
+    }
+
+    private fun runMessagingQuery(pkg: String, query: String) {
+        val digits = MessagingSearch.digitsOnly(query)
+        if (digits != null) {
+            val uri = when {
+                pkg.contains("whatsapp") -> Uri.parse("https://api.whatsapp.com/send?phone=$digits")
+                MessagingSearch.isSms(pkg) -> Uri.parse("sms:$digits")
+                else -> Uri.parse("tel:$digits")
+            }
+            val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (pkg.contains("whatsapp")) intent.setPackage(pkg)
+            runCatching { app.startActivity(intent) }.onFailure { showToast("Couldn't open that number") }
+            closeActionBox()
+            return
+        }
+        val hits = peopleHits.filter { hit ->
+            hit.chat?.packageName == pkg || hit.packageName == pkg || hit.chat == null
+        }
+        val one = hits.singleOrNull()
+            ?: hits.firstOrNull { it.title.equals(query.trim(), ignoreCase = true) }
+        if (one != null) {
+            openPeopleHit(one, forceChooser = false)
+            return
+        }
+        if (hits.size > 1) {
+            showToast(overlayString(R.string.action_box_pick_person))
+            return
+        }
+        // Name not in contacts / chats — still confirm Enter via in-app or assisted search
+        // (Instagram, Discord, and other contact-scoped apps).
+        searchOutsideContacts(pkg, query)
+    }
+
+    /**
+     * Dual rule for apps that are both contact-search and bang/searchable (Instagram, Discord, …):
+     * people hit → open chat; no hit → same bang / in-app search path as before contact lock-in.
+     */
+    private fun searchOutsideContacts(pkg: String, query: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        rememberSearch(pkg, q)
+        if (pkg.contains("whatsapp", ignoreCase = true)) {
+            val result = runCatching { intents.openBangInWhatsApp(pkg, q) }
+                .getOrDefault(SearchInAppResult.Failed)
+            val label = apps.firstOrNull { it.packageName == pkg }?.label ?: "WhatsApp"
+            when (result) {
+                is SearchInAppResult.AssistedClipboard ->
+                    showToast("Copied \"$q\" — paste into $label")
+                is SearchInAppResult.Failed ->
+                    showToast("Couldn't open $label")
+                else -> Unit
+            }
+            closeActionBox()
+            return
+        }
+        // Prefer the curated catalog def (keeps bang URLs even when contact overlay set siteSearch=false).
+        val catalog = SearchableApps.catalog.firstOrNull { pkg in it.packages }
+        val resolved = searchableApps.firstOrNull { it.app.packageName == pkg }
+        val urls = buildList {
+            catalog?.urlsFor(q)?.let { addAll(it) }
+            resolved?.def?.urlsFor(q)?.let { addAll(it) }
+            addAll(SocialSearch.urls(pkg, q))
+        }.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val label = catalog?.displayName
+            ?: resolved?.def?.displayName
+            ?: apps.firstOrNull { it.packageName == pkg }?.label
+            ?: pkg
+        if (resolved != null) {
+            val result = runCatching {
+                intents.searchInApp(
+                    packageName = pkg,
+                    query = q,
+                    urls = urls,
+                    assisted = catalog?.assistedSearch ?: resolved.def.assistedSearch,
+                    searchComponent = resolved.searchComponent,
+                )
+            }.getOrDefault(SearchInAppResult.Failed)
+            when (result) {
+                is SearchInAppResult.AssistedClipboard ->
+                    showToast("Copied \"$q\" — paste into $label search")
+                is SearchInAppResult.Failed -> {
+                    // Last resort: open the http bang in the browser (pre-contact-search behavior).
+                    val http = urls.firstOrNull { it.startsWith("http") }
+                    if (http != null) {
+                        openBangHttp(http, label)
+                    } else {
+                        showToast("Couldn't search in $label")
+                    }
+                }
+                else -> Unit
+            }
+            closeActionBox()
+            return
+        }
+        val http = urls.firstOrNull { it.startsWith("http") }
+        if (http != null) {
+            openBangHttp(http, label)
+            closeActionBox()
+            return
+        }
+        val result = runCatching {
+            intents.searchInApp(pkg, q, urls, assisted = true)
+        }.getOrDefault(SearchInAppResult.Failed)
+        when (result) {
+            is SearchInAppResult.AssistedClipboard ->
+                showToast("Copied \"$q\" — paste into $label search")
+            is SearchInAppResult.Failed ->
+                showToast("Couldn't search in $label")
+            else -> Unit
+        }
+        closeActionBox()
+    }
+
+    private fun openBangHttp(url: String, label: String) {
+        val tagged = DuckDuckGoApp.tag(url)
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(tagged))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            getApplication<Application>().startActivity(intent)
+        }.onFailure { showToast("Couldn't open $label") }
+    }
+
+    private fun openSearchTemplate(entry: SearchEntry, pkg: String, query: String) {
+        val url = SearchLinkTemplate.apply(entry.template, query)
+        val uri = Uri.parse(url)
+        val intent = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        when (entry.mode) {
+            SearchMode.BROWSER -> defaultBrowserPackage()?.let { intent.setPackage(it) }
+            SearchMode.APP -> {
+                val owner = app.packageManager.resolveActivity(
+                    Intent(Intent.ACTION_VIEW, uri),
+                    android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+                )?.activityInfo?.packageName
+                if (owner != pkg) intent.setPackage(pkg)
+            }
+            SearchMode.CONTACT -> Unit
+        }
+        val started = runCatching { app.startActivity(intent) }.isSuccess
+        if (!started) {
+            val retry = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            defaultBrowserPackage()?.let { retry.setPackage(it) }
+            runCatching { app.startActivity(retry) }.onFailure { showToast("Couldn't open ${entry.appLabel}") }
+        }
+        closeActionBox()
+    }
+
+    private fun defaultBrowserPackage(): String? {
+        val info = app.packageManager.resolveActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")),
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        )
+        return info?.activityInfo?.packageName?.takeIf { it != "android" && it != app.packageName }
+    }
+
+    private fun rememberSearch(key: String, query: String) {
+        val word = key.trim().lowercase()
+        val text = query.trim()
+        if (word.isBlank() || text.isBlank()) return
+        val history = store.searchHistory.toMutableMap()
+        history[word] = (listOf(text) + history[word].orEmpty().filterNot { it.equals(text, true) }).take(8)
+        store.searchHistory = history
+        noteBangUse(word)
+    }
+
+    private fun noteBangUse(key: String) {
+        val word = key.trim().lowercase()
+        if (word.isBlank()) return
+        val counts = store.bangUseCounts.toMutableMap()
+        counts[word] = (counts[word] ?: 0) + 1
+        store.bangUseCounts = counts
+    }
+
+    private fun schedulePeople(raw: String) {
+        peopleJob?.cancel()
+        val scopePkg = searchScope?.app?.packageName
+        val scopedContact = scopePkg != null && (
+            searchScope?.def?.contactSearch == true ||
+                ActionApps.needsContactSearch(scopePkg, searchScope?.app?.label.orEmpty()) ||
+                searchEntries.any { it.owns(scopePkg) && it.mode == SearchMode.CONTACT }
+            )
+        val typedWord = raw.trim().removePrefix("!").substringBefore(' ').lowercase()
+        val typedPkg = if (raw.trim().startsWith("!")) {
+            searchableApps.firstOrNull { app ->
+                app.def.contactSearch && app.def.keywords.any { it.equals(typedWord, true) }
+            }?.app?.packageName
+        } else {
+            null
+        }
+        val q = when {
+            searchScope != null || bangScope != null -> raw.trim()
+            raw.trim().startsWith("!") -> raw.trim().substringAfter(' ', "").trim()
+            else -> raw.trim()
+        }
+        val accountPkg = when {
+            scopedContact -> scopePkg
+            typedPkg != null -> typedPkg
+            else -> null
+        }
+        val mixed = accountPkg == null && searchScope == null && bangScope == null &&
+            !raw.trim().startsWith("!") && q.length >= 2
+        // Contact-scoped browse: blank query still lists people with photos.
+        if (!mixed && accountPkg == null) {
+            peopleHits = emptyList()
+            return
+        }
+        if (!mixed && !scopedContact && q.isBlank()) {
+            peopleHits = emptyList()
+            return
+        }
+        val chats = chatEntries
+        val limit = if (scopedContact && q.isBlank()) 24 else 8
+        val appLabels = apps.associate { it.packageName to it.label }
+        val notifSnap = liveNotifs
+        val storeSnap = store
+        peopleJob = viewModelScope.launch {
+            delay(if (q.isBlank() && scopedContact) 40 else 160)
+            val hits = withContext(Dispatchers.IO) {
+                val people = if (accountPkg != null) {
+                    contactsRepo.searchForChat(
+                        q,
+                        MessagingSearch.accountType(accountPkg),
+                        MessagingSearch.contactMimes(accountPkg),
+                        limit,
+                    )
+                } else if (q.isNotBlank()) {
+                    contactsRepo.search(q, limit = 6)
+                } else {
+                    emptyList()
+                }
+                // Unsaved private messages (notif / conversation history) — same pool groups use.
+                RecipientHistory.mergeFromNotifs(storeSnap, notifSnap)
+                val historyPeople = AppRecipientSync.sync(
+                    notifs = notifSnap,
+                    packageName = accountPkg,
+                    query = q,
+                    stored = RecipientHistory.storedFor(storeSnap, accountPkg),
+                    limit = if (q.isBlank()) 16 else 8,
+                )
+                // Virtual contacts: conversation shortcuts + learned group / 1:1 names.
+                val chatHits = chats.asSequence()
+                    .filter { chat ->
+                        (accountPkg == null || chat.packageName == accountPkg) &&
+                            (q.isBlank() || chat.title.contains(q, ignoreCase = true))
+                    }
+                    .sortedWith(
+                        compareByDescending<ChatEntry> { it.kind == ChatKind.GROUP || it.kind == ChatKind.CHANNEL }
+                            .thenByDescending { it.kind == ChatKind.PERSON }
+                            .thenByDescending { !it.isStale }
+                            .thenByDescending { it.lastSeen },
+                    )
+                    .take(if (q.isBlank()) 20 else 10)
+                    .toList()
+                val phoneTitles = people.map { it.name.trim().lowercase() }.toHashSet()
+                val chatTitles = chatHits.map { it.title.trim().lowercase() }.toHashSet()
+                val peopleRows = people.map { contact ->
+                    PeopleHit(
+                        key = "c:${contact.id}",
+                        title = contact.name,
+                        subtitle = contact.phone.orEmpty(),
+                        phone = contact.phone,
+                        contactId = contact.id,
+                        packageName = accountPkg,
+                    )
+                }
+                val chatRows = chatHits.map { chat ->
+                    val appLabel = appLabels[chat.packageName].orEmpty().ifBlank { chat.packageName }
+                    val kindLabel = when (chat.kind) {
+                        ChatKind.GROUP -> "Group"
+                        ChatKind.CHANNEL -> "Channel"
+                        ChatKind.PERSON -> "Chat"
+                        ChatKind.UNKNOWN -> "Chat"
+                    }
+                    PeopleHit(
+                        key = chat.id,
+                        title = chat.title,
+                        subtitle = if (appLabel.isNotBlank()) "$kindLabel · $appLabel" else kindLabel,
+                        chat = chat,
+                        packageName = chat.packageName,
+                        fromAppHistory = chat.source == ChatSource.NOTIFICATION ||
+                            chat.kind == ChatKind.PERSON ||
+                            chat.kind == ChatKind.GROUP,
+                    )
+                }
+                val historyRows = historyPeople
+                    .asSequence()
+                    .filter { entry ->
+                        val key = entry.name.trim().lowercase()
+                        key !in phoneTitles && key !in chatTitles
+                    }
+                    .map { entry ->
+                        val appLabel = accountPkg?.let { appLabels[it] }.orEmpty()
+                            .ifBlank { accountPkg.orEmpty() }
+                        PeopleHit(
+                            key = "h:${entry.id}",
+                            title = entry.name,
+                            subtitle = when {
+                                !entry.phone.isNullOrBlank() -> entry.phone
+                                appLabel.isNotBlank() -> "Chat · $appLabel"
+                                else -> "Chat"
+                            },
+                            phone = entry.phone,
+                            contactId = entry.id,
+                            packageName = accountPkg,
+                            fromAppHistory = true,
+                        )
+                    }
+                    .toList()
+                // Virtual threads (groups + unsaved PMs) first when browsing a messaging app.
+                if (scopedContact && q.isBlank()) {
+                    chatRows + historyRows + peopleRows
+                } else {
+                    peopleRows + chatRows + historyRows
+                }
+            }
+            peopleHits = hits
+        }
+    }
+
+    fun openPeopleHit(hit: PeopleHit, forceChooser: Boolean) {
+        @Suppress("UNUSED_PARAMETER")
+        val ignoredForce = forceChooser
+        val chat = hit.chat
+        if (chat != null) {
+            val same = peopleHits.filter { it.chat != null && it.title.equals(hit.title, ignoreCase = true) }
+            if (same.size > 1) {
+                personSheet = PersonActions(
+                    title = hit.title,
+                    contactId = null,
+                    phone = null,
+                    packageName = null,
+                    chat = null,
+                    rows = same.map { row ->
+                        PersonAction(row.key, row.chat?.packageName?.substringAfterLast('.').orEmpty())
+                    },
+                )
+                return
+            }
+            val opened = com.madlauncher.data.ChatShortcutIndex.open(app, chat)
+            if (!opened) {
+                // Notification-learned / unsaved chat: search-open by name like groups without a shortcut.
+                val installed = actionApps.resolvePackage(chat.packageName)
+                    ?: InstalledActionApp(
+                        name = apps.firstOrNull { it.packageName == chat.packageName }?.label
+                            ?: chat.packageName.substringAfterLast('.'),
+                        packageName = chat.packageName,
+                        color = androidx.compose.ui.graphics.Color(0xFF81A1C1),
+                        icon = apps.firstOrNull { it.packageName == chat.packageName }?.icon,
+                    )
+                val result = runCatching {
+                    intents.openConversation(
+                        installed,
+                        ContactEntry(
+                            id = chat.id,
+                            name = chat.title,
+                            fromAppHistory = true,
+                        ),
+                    )
+                }.getOrDefault(com.madlauncher.action.OpenConversationResult.Failed)
+                when (result) {
+                    com.madlauncher.action.OpenConversationResult.AssistedClipboard ->
+                        showToast("Copied \"${chat.title}\" — paste into search")
+                    com.madlauncher.action.OpenConversationResult.Failed -> {
+                        chatEntries = chatEntries.map { if (it.id == chat.id) it.copy(isStale = true) else it }
+                        store.chatEntries = chatEntries
+                        runCatching { intents.launchPackage(chat.packageName) }
+                    }
+                    else -> Unit
+                }
+            }
+            closeActionBox()
+            return
+        }
+        // App-scoped Search (WhatsApp / Messenger / Eyecon…): open in that app only.
+        val scoped = searchScope
+        if (scoped != null && (
+                scoped.def.contactSearch ||
+                    ActionApps.needsContactSearch(scoped.app.packageName, scoped.app.label)
+                )
+        ) {
+            openScopedContactHit(scoped, hit)
+            return
+        }
+        // Mixed people search → Call or Message → pick app.
+        beginContactLookupFromHit(hit)
+    }
+
+    private fun openScopedContactHit(scope: ResolvedSearchApp, hit: PeopleHit) {
+        val contact = ContactEntry(
+            id = hit.contactId.orEmpty(),
+            name = hit.title,
+            phone = hit.phone,
+            fromAppHistory = hit.fromAppHistory || hit.key.startsWith("h:"),
+        )
+        val pkg = scope.app.packageName
+        val facts = actionApps.peekPackageFacts()?.get(pkg)
+        val kinds = ActionApps.placedKinds(
+            scope.app.label,
+            pkg,
+            facts?.category ?: android.content.pm.ApplicationInfo.CATEGORY_UNDEFINED,
+            facts?.game == true,
+        )
+        val dialerOnly = ActionAppKind.VoiceCall in kinds &&
+            ActionAppKind.Messaging !in kinds &&
+            !MessagingSearch.isSms(pkg)
+        if (dialerOnly) {
+            val phone = contact.phone?.trim().orEmpty()
+            if (phone.isBlank()) {
+                showToast("No number for ${contact.name}")
+                return
+            }
+            val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}"))
+                .setPackage(pkg)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val ok = runCatching { app.startActivity(dial) }.isSuccess || runCatching {
+                app.startActivity(
+                    Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(phone)}"))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }.isSuccess
+            if (ok) {
+                showToast("Calling ${contact.name}")
+                closeActionBox()
+            } else {
+                showToast("Couldn't open ${scope.app.label}")
+            }
+            return
+        }
+        val installed = actionApps.resolvePackage(pkg)
+            ?: InstalledActionApp(
+                name = scope.app.label,
+                packageName = pkg,
+                color = androidx.compose.ui.graphics.Color(scope.def.color),
+                icon = scope.app.icon,
+            )
+        openConversationNow(installed, contact)
+    }
+
+    /** People row → contact lookup: Call/Message first, then which app. */
+    fun beginContactLookupFromHit(hit: PeopleHit) {
+        personSheet = null
+        contactLookupActive = true
+        composeApp = null
+        composeKind = null
+        composeContact = ContactEntry(
+            id = hit.contactId.orEmpty(),
+            name = hit.title,
+            phone = hit.phone,
+            fromAppHistory = hit.fromAppHistory || hit.key.startsWith("h:"),
+        )
+        actionQuery = ""
+        recipientQuery = ""
+        callContactQuery = ""
+    }
+
+    /** After contact: choose Call or Message before listing apps. */
+    fun pickLookupKind(call: Boolean) {
+        if (composeContact == null) return
+        composeKind = if (call) ActionAppKind.VoiceCall else ActionAppKind.Messaging
+        composeApp = null
+    }
+
+    /** Shortcut-maker style: open the contact with a chosen messaging/call app. */
+    fun openContactWithApp(packageName: String, intent: Intent) {
+        val contact = composeContact
+        runCatching {
+            app.startActivity(Intent(intent).setPackage(packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.onSuccess {
+            showToast(
+                if (contact != null) "Opening ${contact.name}"
+                else "Opening",
+            )
+            clearCompose()
+            closeActionBox()
+        }.onFailure {
+            showToast("Couldn't open that app")
+        }
+    }
+
+    fun runPersonAction(action: PersonAction, always: Boolean) {
+        val sheet = personSheet ?: return
+        if (always && !sheet.contactId.isNullOrBlank()) {
+            store.contactActions = store.contactActions + (sheet.contactId to action.id)
+        }
+        val chat = peopleHits.firstOrNull { it.key == action.id }?.chat
+        if (chat != null) {
+            com.madlauncher.data.ChatShortcutIndex.open(app, chat)
+            personSheet = null
+            closeActionBox()
+            return
+        }
+        val phone = sheet.phone?.filter { it.isDigit() || it == '+' }.orEmpty()
+        when (action.id) {
+            "call" -> runCatching {
+                app.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            "sms" -> runCatching {
+                app.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:$phone")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            else -> {
+                val uri = sheet.contactId?.let { contactsRepo.dataUri(it, action.id) }
+                if (uri != null) {
+                    runCatching {
+                        app.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    }
+                } else if (action.id.contains("whatsapp") && phone.isNotBlank()) {
+                    runCatching {
+                        app.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=${phone.filter { it.isDigit() }}"))
+                                .setPackage("com.whatsapp")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                        )
+                    }
+                }
+            }
+        }
+        personSheet = null
+        closeActionBox()
+    }
+
+    fun dismissPersonSheet() {
+        personSheet = null
+    }
+
+    private fun personRows(hit: PeopleHit): List<PersonAction> {
+        val rows = mutableListOf<PersonAction>()
+        if (!hit.phone.isNullOrBlank()) {
+            rows += PersonAction("call", "Call")
+            rows += PersonAction("sms", "Message")
+        }
+        if (hit.packageName?.contains("whatsapp") == true && !hit.phone.isNullOrBlank()) {
+            rows += PersonAction("vnd.android.cursor.item/vnd.com.whatsapp.profile", "WhatsApp chat")
+        }
+        val id = hit.contactId ?: return rows
+        val mimes = listOf(
+            "vnd.android.cursor.item/vnd.com.whatsapp.profile" to "WhatsApp chat",
+            "vnd.android.cursor.item/vnd.com.whatsapp.voip.call" to "WhatsApp call",
+            "vnd.android.cursor.item/vnd.com.whatsapp.video.call" to "WhatsApp video",
+            "vnd.android.cursor.item/vnd.org.telegram.messenger.android.profile" to "Telegram",
+            "vnd.android.cursor.item/vnd.org.thoughtcrime.securesms.contact" to "Signal",
+        )
+        mimes.forEach { (mime, label) ->
+            if (rows.any { it.id == mime }) return@forEach
+            if (contactsRepo.dataUri(id, mime) != null) rows += PersonAction(mime, label)
+        }
+        return rows
+    }
+
+    fun greenSearchReady(packageName: String): Boolean {
+        val label = apps.firstOrNull { it.packageName == packageName }?.label.orEmpty()
+        val probe = searchableApps.firstOrNull { it.app.packageName == packageName }
+            ?.def?.searchUrl?.invoke("test").orEmpty()
+            .ifBlank { bangLinkedApps[packageName]?.def?.searchUrl?.invoke("test").orEmpty() }
+            .ifBlank { catalogProbe(label) }
+        val saved = searchEntries.any {
+            it.owns(packageName) && it.status == SearchStatus.OK &&
+                (it.mode == SearchMode.CONTACT || it.template.isNotBlank())
+        } || customBangs.any {
+            it.packageName == packageName && SocialSearch.templateCarriesQuery(it.searchUrl)
+        }
+        return com.madlauncher.action.SearchOffer.greenReady(packageName, label, probe, saved)
+    }
+
+    private val catalogProbeCache = HashMap<String, String>()
+
+    private fun catalogProbe(label: String): String {
+        val key = label.trim().lowercase()
+        if (key.length < 2) return ""
+        catalogProbeCache[key]?.let { return it }
+        if (com.madlauncher.action.BangCatalog.count == 0) return ""
+        val entry = com.madlauncher.action.BangCatalog.entries().firstOrNull { bang ->
+            bang.name.equals(label, ignoreCase = true)
+        }
+        val url = if (entry == null) "" else com.madlauncher.action.BangCatalog.apply(entry, "test")
+        catalogProbeCache[key] = url
+        return url
+    }
+
+    fun blueSearchReady(packageName: String): Boolean =
+        com.madlauncher.action.SearchOffer.blueReady(packageName)
+
+    fun beginSearchAdd(which: com.madlauncher.action.BangMark? = null) {
+        val session = searchCreator ?: return
+        val target = which ?: when {
+            !greenSearchReady(session.packageName) && blueSearchReady(session.packageName) ->
+                com.madlauncher.action.BangMark.GREEN
+            greenSearchReady(session.packageName) && !blueSearchReady(session.packageName) ->
+                com.madlauncher.action.BangMark.BLUE
+            else -> null
+        }
+        searchCreator = session.copy(addOpen = true, addTarget = target, note = "")
+    }
+
+    fun hasSearchFor(pkg: String): Boolean = greenSearchReady(pkg) || blueSearchReady(pkg)
+
+    fun openSearchCreator(app: LaunchableApp) {
+        if (!appearanceSettings.showAdvanced) {
+            appMenu = null
+            return
+        }
+        appMenu = null
+        store.pendingSearchLink = ""
+        val existing = searchEntries.firstOrNull { it.owns(app.packageName) }
+        val known = SearchableApps.catalog.firstOrNull { app.packageName in it.packages }
+        val variant = if (known == null) knownVariant(app) else null
+        val taken = (customBangs.map { it.phrase } + searchEntries.map { it.keyword }).filter { it.isNotBlank() }.toSet()
+        val contact = ActionApps.needsContactSearch(app.packageName, app.label) || known?.contactSearch == true
+        val prefill = if (contact) {
+            ""
+        } else {
+            prefillTemplate(app, known)
+        }
+        val templateForKeyword = existing?.template?.ifBlank { prefill } ?: prefill
+        val suggested = SearchLinkTemplate.suggestKeyword(
+            app.label,
+            taken,
+            packageName = app.packageName,
+            templateUrl = templateForKeyword.ifBlank { known?.searchUrl?.invoke("test").orEmpty() },
+        )
+        // Keep an existing English bang; replace localized ones (e.g. יד2 → yad2).
+        val keyword = existing?.keyword?.takeIf { SearchLinkTemplate.isEnglishBang(it) } ?: suggested
+        searchCreatorPaste = ""
+        searchCreator = SearchCreatorSession(
+            packageName = app.packageName,
+            label = app.label,
+            step = if (existing != null) CreatorStep.KEYWORD else CreatorStep.INTRO,
+            template = existing?.template ?: prefill,
+            mode = existing?.mode ?: if (contact) {
+                SearchMode.CONTACT
+            } else {
+                SearchMode.APP
+            },
+            keyword = keyword,
+            status = existing?.status ?: SearchStatus.OK,
+            editing = existing != null,
+            siteHost = BangRank.hostOf(prefill.ifBlank { known?.searchUrl?.invoke("test").orEmpty() }),
+            offerKnownApp = variant?.displayName,
+        )
+    }
+
+    fun closeSearchCreator() {
+        searchCreator = null
+        searchCreatorPaste = ""
+    }
+
+    fun advanceSearchCreator() {
+        val session = searchCreator ?: return
+        val messaging = session.mode == SearchMode.CONTACT || MessagingSearch.isContactTarget(session.packageName)
+        searchCreator = when {
+            messaging -> session.copy(step = CreatorStep.KEYWORD, mode = SearchMode.CONTACT, note = "")
+            session.template.isNotBlank() -> session.copy(step = CreatorStep.TEST, note = "")
+            else -> session.copy(step = CreatorStep.CAPTURE, note = "")
+        }
+    }
+
+    fun backSearchCreator() {
+        val session = searchCreator ?: return
+        if (session.step == CreatorStep.INTRO) {
+            closeSearchCreator()
+            return
+        }
+        val prev = when (session.step) {
+            CreatorStep.CAPTURE, CreatorStep.TEST -> CreatorStep.INTRO
+            CreatorStep.ASK -> CreatorStep.TEST
+            CreatorStep.KEYWORD -> if (session.mode == SearchMode.CONTACT) CreatorStep.INTRO else CreatorStep.ASK
+            CreatorStep.SHARE -> CreatorStep.KEYWORD
+            else -> CreatorStep.INTRO
+        }
+        searchCreator = session.copy(step = prev, note = "", awaitingReturn = false, leftScreen = false)
+    }
+
+    fun setSearchCreatorHost(value: String) {
+        searchCreator = searchCreator?.copy(siteHost = value.trim())
+    }
+
+    fun setSearchCreatorEmptyLink(value: String) {
+        searchCreator = searchCreator?.copy(emptyLink = value.trim(), blueTried = false, note = "")
+    }
+
+    fun tryBlueSearchLink() {
+        val session = searchCreator ?: return
+        val link = com.madlauncher.action.EmptySearchLinks.clean(session.emptyLink)
+        if (link == null) {
+            searchCreator = session.copy(
+                blueTried = false,
+                note = overlayString(R.string.search_creator_blue_need_try),
+            )
+            return
+        }
+        val opened = intents.openInPackage(session.packageName, link)
+        searchCreator = session.copy(
+            emptyLink = link,
+            blueTried = opened,
+            note = overlayString(
+                if (opened) R.string.search_creator_blue_opened else R.string.search_creator_blue_failed,
+            ),
+        )
+    }
+
+    fun saveBlueSearchLink() {
+        val session = searchCreator ?: return
+        val link = com.madlauncher.action.EmptySearchLinks.clean(session.emptyLink)
+        if (!session.blueTried || link == null) {
+            searchCreator = session.copy(note = overlayString(R.string.search_creator_blue_need_try))
+            return
+        }
+        com.madlauncher.action.EmptySearchLinks.remember(getApplication(), session.packageName, link)
+        setSearchMark(session.packageName, com.madlauncher.action.BangMark.BLUE)
+        searchCreator = session.copy(
+            emptyLink = link,
+            note = overlayString(R.string.search_creator_blue_saved),
+            addOpen = false,
+            addTarget = null,
+        )
+    }
+
+    fun sendBlueSearchLink() {
+        val session = searchCreator ?: return
+        val link = com.madlauncher.action.EmptySearchLinks.clean(session.emptyLink)
+        if (!session.blueTried || link == null) {
+            searchCreator = session.copy(note = overlayString(R.string.search_creator_blue_need_try))
+            return
+        }
+        val pkg = session.packageName
+        viewModelScope.launch(Dispatchers.IO) {
+            com.madlauncher.action.EmptySearchLinks.remember(getApplication(), pkg, link)
+            val sent = runCatching {
+                com.madlauncher.action.EmptySearchLinks.publish(getApplication(), pkg, link)
+            }.getOrDefault(false)
+            withContext(Dispatchers.Main) {
+                setSearchMark(pkg, com.madlauncher.action.BangMark.BLUE)
+                val note = overlayString(
+                    if (sent) R.string.search_creator_blue_sent else R.string.search_creator_blue_local_only,
+                )
+                showToast(note)
+                searchCreator = searchCreator?.copy(emptyLink = link, blueTried = true, note = note)
+            }
+        }
+    }
+
+    fun updateSearchCreatorPaste(value: String) {
+        searchCreatorPaste = value
+    }
+
+    fun setSearchCreatorKeyword(value: String) {
+        searchCreator = searchCreator?.copy(keyword = value.trim().removePrefix("!"))
+    }
+
+    fun openSearchCreatorSite() {
+        val session = searchCreator ?: return
+        val host = session.siteHost.trim().removePrefix("https://").removePrefix("http://").substringBefore('/')
+        val url = if (host.isBlank()) {
+            "https://www.google.com/search?q=${Uri.encode(session.label)}"
+        } else {
+            "https://$host"
+        }
+        val opened = runCatching {
+            app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }.getOrDefault(false)
+        if (opened) {
+            // Leave the home task so the browser, or the app that owns the link, can show it.
+            MadApp.instance.deferLauncherToBack()
+        } else {
+            showToast("Couldn't open the website")
+        }
+    }
+
+    fun submitSearchCreatorPaste() {
+        onSearchLinkShared(searchCreatorPaste)
+    }
+
+    fun onSearchLinkShared(text: String) {
+        val session = searchCreator ?: return
+        store.pendingSearchLink = ""
+        val template = SearchLinkTemplate.fromTestLink(text)
+        searchCreator = if (template == null) {
+            session.copy(note = "We couldn't find your search in that link. Make sure you searched for the word test.")
+        } else {
+            session.copy(template = template, step = CreatorStep.TEST, note = "")
+        }
+    }
+
+    fun runSearchCreatorTest(browser: Boolean) {
+        val session = searchCreator ?: return
+        if (session.template.isBlank()) {
+            searchCreator = session.copy(note = "We couldn't find your search in that link. Make sure you searched for the word test.")
+            return
+        }
+        val url = SearchLinkTemplate.apply(session.template, "test")
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (browser) defaultBrowserPackage()?.let { intent.setPackage(it) }
+        val ok = runCatching { app.startActivity(intent) }.isSuccess
+        if (ok) MadApp.instance.deferLauncherToBack()
+        searchCreator = if (ok) {
+            session.copy(awaitingReturn = true, leftScreen = false, testingBrowser = browser, note = "")
+        } else {
+            session.copy(note = "Nothing opened.")
+        }
+    }
+
+    fun onSearchCreatorPaused() {
+        val session = searchCreator ?: return
+        if (session.awaitingReturn) searchCreator = session.copy(leftScreen = true)
+    }
+
+    fun onSearchCreatorResume() {
+        val pending = store.pendingSearchLink
+        if (pending.isNotBlank() && searchCreator != null) {
+            onSearchLinkShared(pending)
+            return
+        }
+        val session = searchCreator ?: return
+        if (session.awaitingReturn && session.leftScreen) {
+            searchCreator = session.copy(step = CreatorStep.ASK, awaitingReturn = false, leftScreen = false)
+        }
+    }
+
+    fun answerSearchCreator(inApp: Boolean) {
+        val session = searchCreator ?: return
+        if (inApp) {
+            searchCreator = session.copy(
+                step = CreatorStep.KEYWORD,
+                mode = if (session.testingBrowser) SearchMode.BROWSER else SearchMode.APP,
+                status = SearchStatus.OK,
+                note = "",
+            )
+            return
+        }
+        if (!session.testingBrowser) {
+            searchCreator = session.copy(note = "Try in the browser instead?")
+            runSearchCreatorTest(browser = true)
+            return
+        }
+        searchCreator = session.copy(
+            step = CreatorStep.SHARE,
+            status = SearchStatus.BROKEN,
+            note = "Thanks, we'll send this to the developer to check.",
+        )
+    }
+
+    fun acceptKnownSearch() {
+        val session = searchCreator ?: return
+        val known = SearchableApps.catalog.firstOrNull {
+            it.displayName == session.offerKnownApp || it.appName == session.offerKnownApp
+        } ?: return
+        val template = SearchLinkTemplate.fromTestLink(known.searchUrl("test")).orEmpty()
+        val taken = (customBangs.map { it.phrase } + searchEntries.map { it.keyword }).toSet()
+        searchCreator = session.copy(
+            template = template,
+            mode = if (known.contactSearch) SearchMode.CONTACT else SearchMode.APP,
+            step = if (known.contactSearch) CreatorStep.KEYWORD else CreatorStep.TEST,
+            offerKnownApp = null,
+            keyword = SearchLinkTemplate.suggestKeyword(
+                known.appName,
+                taken,
+                packageName = session.packageName,
+                templateUrl = template,
+            ),
+            note = "",
+        )
+    }
+
+    fun saveSearchCreator() {
+        val session = searchCreator ?: return
+        val keyword = CustomBang.normalizePhrase(session.keyword).orEmpty()
+        val entry = SearchEntry(
+            id = session.packageName,
+            packageName = session.packageName,
+            appLabel = session.label,
+            template = session.template,
+            mode = session.mode,
+            keyword = keyword,
+            status = session.status,
+            source = SearchSource.USER,
+            createdAt = System.currentTimeMillis(),
+        )
+        searchEntries = searchEntries.filterNot { it.packageName == session.packageName } + entry
+        store.searchEntries = searchEntries
+        if (keyword.isNotBlank()) {
+            saveCustomBang(keyword, session.packageName, if (session.mode == SearchMode.CONTACT) "" else session.template)
+        }
+        setSearchMark(session.packageName, com.madlauncher.action.BangMark.GREEN)
+        refreshBangSearchMarks()
+        searchCreator = session.copy(
+            step = CreatorStep.SHARE,
+            keyword = keyword,
+            note = "",
+            addOpen = false,
+            addTarget = null,
+        )
+    }
+
+    fun shareSearchCreator() {
+        val session = searchCreator ?: return
+        if (session.template.isBlank() || session.keyword.isBlank()) {
+            showToast("Save a search URL and short name first")
+            return
+        }
+        runCatching {
+            com.madlauncher.action.DdgNewBang.open(
+                getApplication(),
+                com.madlauncher.action.DdgNewBang.fromSearch(
+                    label = session.label,
+                    keyword = session.keyword,
+                    template = session.template,
+                    packageName = session.packageName,
+                ),
+            )
+        }.onFailure { showToast("Couldn't open DuckDuckGo") }
+        closeSearchCreator()
+    }
+
+    private fun prefillTemplate(app: LaunchableApp, known: SearchableAppDef?): String {
+        val fromKnown = known?.searchUrl?.invoke("test")?.let { SearchLinkTemplate.fromTestLink(it) }
+        if (!fromKnown.isNullOrBlank()) return fromKnown
+        val bang = BangCatalog.entries().firstOrNull { it.name.equals(app.label.trim(), ignoreCase = true) } ?: return ""
+        return bang.url.replace("{{{s}}}", "{query}")
+    }
+
+    private fun knownVariant(app: LaunchableApp): SearchableAppDef? {
+        if (com.madlauncher.action.UnofficialApps.isUnofficial(app.packageName)) return null
+        val label = app.label.lowercase()
+        return SearchableApps.catalog.firstOrNull { def ->
+            val name = def.appName.lowercase()
+            name.length >= 4 && label.contains(name)
+        }
+    }
+
+    fun refreshChats() {
+        viewModelScope.launch(Dispatchers.IO) { reloadChats() }
+    }
+
+    private fun reloadChats() {
+        val fresh = com.madlauncher.data.ChatShortcutIndex.collect(app)
+        val now = System.currentTimeMillis()
+        val previous = store.chatEntries
+        val shortcuts = ChatEntry.merge(previous.filter { it.source == ChatSource.SHORTCUT }, fresh, now)
+        val others = previous.filter { it.source != ChatSource.SHORTCUT }
+        val next = (shortcuts + others).distinctBy { it.id }
+        store.chatEntries = next
+        viewModelScope.launch(Dispatchers.Main) { chatEntries = next }
+    }
+
+    fun deleteChat(id: String) {
+        chatEntries = chatEntries.filterNot { it.id == id }
+        store.chatEntries = chatEntries
+    }
+
+    fun renameChat(id: String, title: String) {
+        val nextTitle = title.trim()
+        if (nextTitle.isBlank()) return
+        chatEntries = chatEntries.map { if (it.id == id) it.copy(title = nextTitle) else it }
+        store.chatEntries = chatEntries
+    }
+
+    fun addChatLink(title: String, link: String) {
+        val trimmed = link.trim()
+        if (!trimmed.startsWith("http") && !trimmed.startsWith("slack:")) {
+            showToast("Paste a link from the chat app")
+            return
+        }
+        val pkg = when {
+            "t.me" in trimmed || "telegram" in trimmed -> "org.telegram.messenger"
+            "discord.com" in trimmed -> "com.discord"
+            "slack" in trimmed -> "com.Slack"
+            else -> ""
+        }
+        val name = title.trim().ifBlank { trimmed.substringAfterLast('/').substringBefore('?').ifBlank { "Chat" } }
+        val entry = ChatEntry(
+            id = "link:${trimmed.hashCode()}",
+            packageName = pkg,
+            title = name,
+            kind = if ("channel" in trimmed) ChatKind.CHANNEL else ChatKind.GROUP,
+            source = ChatSource.LINK,
+            deepLink = trimmed,
+            lastSeen = System.currentTimeMillis(),
+        )
+        chatEntries = chatEntries.filterNot { it.id == entry.id } + entry
+        store.chatEntries = chatEntries
+        showToast("Saved")
+    }
+
+    fun updateChatFromNotifications(enabled: Boolean) {
+        chatFromNotifications = enabled
+        store.chatFromNotifications = enabled
+    }
+
+    private fun registerChatShortcuts() {
+        val launcherApps = app.getSystemService(android.content.pm.LauncherApps::class.java) ?: return
+        val callback = object : android.content.pm.LauncherApps.Callback() {
+            override fun onShortcutsChanged(
+                packageName: String,
+                shortcuts: MutableList<android.content.pm.ShortcutInfo>,
+                user: android.os.UserHandle,
+            ) {
+                refreshChats()
+            }
+
+            override fun onPackageRemoved(packageName: String, user: android.os.UserHandle) = Unit
+            override fun onPackageAdded(packageName: String, user: android.os.UserHandle) = Unit
+            override fun onPackageChanged(packageName: String, user: android.os.UserHandle) = Unit
+            override fun onPackagesAvailable(
+                packageNames: Array<out String>,
+                user: android.os.UserHandle,
+                replacing: Boolean,
+            ) = Unit
+            override fun onPackagesUnavailable(
+                packageNames: Array<out String>,
+                user: android.os.UserHandle,
+                replacing: Boolean,
+            ) = Unit
+        }
+        chatCallback = callback
+        runCatching { launcherApps.registerCallback(callback) }
     }
 
     fun matchingCustomBangs(query: String): List<CustomBang> {
@@ -5865,6 +9910,28 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun runCustomBang(bang: CustomBang, query: String) {
+        when (markFor(bang.phrase, bang.packageName.ifBlank { null })) {
+            com.madlauncher.action.BangMark.OFF -> {
+                showToast(overlayString(R.string.bang_mark_disabled))
+                closeActionBox()
+                return
+            }
+            com.madlauncher.action.BangMark.BLUE -> {
+                if (bang.packageName.isNotBlank()) {
+                    openEmptyBang(bang.packageName, query)
+                } else if (bang.searchUrl.isNotBlank()) {
+                    openBangUrl(CustomBang.applyUrl(bang.searchUrl, ""), bang.phrase)
+                }
+                return
+            }
+            com.madlauncher.action.BangMark.GREEN -> Unit
+        }
+        val contact = MessagingSearch.isContactTarget(bang.packageName) ||
+            searchEntries.any { it.owns(bang.packageName) && it.mode == SearchMode.CONTACT }
+        if (contact) {
+            runMessagingQuery(bang.packageName, query)
+            return
+        }
         if (bang.searchUrl.isNotBlank()) {
             val url = DuckDuckGoApp.tag(CustomBang.applyUrl(bang.searchUrl, query))
             runCatching {
@@ -5894,7 +9961,43 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         return BangCatalog.count
     }
 
+    private fun openBangUrl(url: String, label: String) {
+        val tagged = DuckDuckGoApp.tag(url)
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(tagged))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            getApplication<Application>().startActivity(intent)
+        }.onFailure { showToast("Couldn't open $label") }
+        closeActionBox()
+    }
+
     fun runCatalogBang(entry: BangEntry, query: String) {
+        val pkg = packageForBang(entry)
+        when (markFor(entry.trigger, pkg)) {
+            com.madlauncher.action.BangMark.OFF -> {
+                showToast(overlayString(R.string.bang_mark_disabled))
+                closeActionBox()
+                return
+            }
+            com.madlauncher.action.BangMark.BLUE -> {
+                if (pkg != null && (
+                        com.madlauncher.action.AppSearch.opensEmpty(pkg) ||
+                            SocialSearch.emptySearch(pkg) != null
+                        )
+                ) {
+                    openEmptyBang(pkg, query)
+                    return
+                }
+                openBangUrl(BangCatalog.apply(entry, ""), entry.name)
+                return
+            }
+            com.madlauncher.action.BangMark.GREEN -> Unit
+        }
+        if (pkg != null && com.madlauncher.action.AppSearch.carriesQuery(pkg)) {
+            runCatching { intents.searchInApp(pkg, query, emptyList()) }
+            closeActionBox()
+            return
+        }
         val url = DuckDuckGoApp.tag(BangCatalog.apply(entry, query))
         runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
@@ -5921,8 +10024,42 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         closeActionBox()
     }
 
+    fun installedAppForBang(entry: BangEntry): ResolvedSearchApp? =
+        SearchableApps.appForBang(apps, entry)
+
+    private fun openEmptyBang(packageName: String, query: String) {
+        val q = query.trim()
+        if (q.isNotEmpty()) rememberSearch(packageName, q)
+        runCatching { intents.searchInApp(packageName, "", emptyList()) }
+        closeActionBox()
+    }
+
+    fun runBangInApp(app: ResolvedSearchApp, query: String) {
+        if (query.isBlank()) {
+            if (SocialSearch.emptySearch(app.app.packageName) != null) {
+                intents.searchInApp(app.app.packageName, "", emptyList())
+            } else {
+                launchApp(app.app)
+            }
+            closeActionBox()
+            return
+        }
+        runInlineAppSearch(app, query)
+    }
+
+    fun copySearchResult(text: String) {
+        copyText(text)
+        showToast(text)
+    }
+
     /** One-shot `!yt cats` — the installed app when it is on the phone. */
     private fun runInlineAppSearch(app: ResolvedSearchApp, query: String) {
+        val agent = com.madlauncher.action.AiAgents.forPackage(app.app.packageName)
+        if (agent != null) {
+            val installed = resolveInstalledAi(agent)
+            if (installed != null) askAi(installed, query) else openAiAskInBrowser(agent, query)
+            return
+        }
         val result = runCatching {
             intents.searchInApp(
                 packageName = app.app.packageName,
@@ -5991,7 +10128,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             CallResult.Started -> showToast("Calling ${contact.name} via ${app.name}")
             CallResult.Automating -> showToast("Starting call in ${app.name}…")
             CallResult.OpenedThread -> showToast("Opened ${app.name} — tap call there")
-            CallResult.Failed -> showToast("Calls via ${app.name} aren't supported — see Settings → Current software limitations")
+            CallResult.Failed -> showToast("Calls via ${app.name} aren't supported")
         }
         if (result != CallResult.Failed) closeActionBox()
     }
@@ -6021,7 +10158,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 if (kind == ActionAppKind.Messaging || kind == ActionAppKind.Email) refreshContacts()
             }
             ActionAppKind.Nav, ActionAppKind.Ai, ActionAppKind.Notes, ActionAppKind.Translator,
-            ActionAppKind.Contacts,
+            ActionAppKind.Contacts, ActionAppKind.Game,
             -> Unit
         }
     }
@@ -6045,26 +10182,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 else "Copied — paste in ${app.name} (Meta blocks filling from MAD)",
             )
             PostResult.NotWorking ->
-                showToast("${app.name} posts aren't available in the app yet — see Settings → Current software limitations")
+                showToast("${app.name} posts aren't available in the app yet")
             PostResult.Failed -> showToast(
                 if (composerOnly) "Couldn't open ${app.name}"
-                else "Couldn't post to ${app.name} — see Settings → Current software limitations",
+                else "Couldn't post to ${app.name}",
             )
         }
         if (result != PostResult.Failed && result != PostResult.NotWorking) closeActionBox()
     }
 
     fun openSocialComposer(app: InstalledActionApp) {
+        if (!FriendlyApps.canPost(app.packageName)) {
+            launchActionApp(app)
+            return
+        }
         val result = runCatching { intents.openComposer(app) }.getOrElse { PostResult.Failed }
         announcePost(app, result, composerOnly = true)
     }
 
     fun pickAtApp(app: InstalledActionApp) {
-        if (openMessagingInBrowser(app)) return
         if (SocialInbox.hasInbox(app.packageName)) {
-            openSocialInbox(app)
+            launchActionApp(app)
             return
         }
+        if (openMessagingInBrowser(app)) return
         val kind = if (actionApps.find(ActionAppKind.Email, app.packageName) != null) {
             ActionAppKind.Email
         } else {
@@ -6082,7 +10223,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 closeActionBox()
             }
             InboxOpenResult.NotWorking ->
-                showToast("Messages in ${app.name} aren't available in the app yet — see Settings → Current software limitations")
+                showToast("Messages in ${app.name} aren't available in the app yet")
             InboxOpenResult.Failed ->
                 showToast("Couldn't open messages in the browser")
         }
@@ -6109,16 +10250,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun tapFilterApp(kind: ActionAppKind, app: InstalledActionApp) {
+        if (SocialInbox.hasInbox(app.packageName)) {
+            launchActionApp(app)
+            return
+        }
         if ((kind == ActionAppKind.Messaging || kind == ActionAppKind.Email) &&
             browserMode(app.packageName) == SocialBrowserApps.BrowserMode.ON &&
             openMessagingInBrowser(app)
         ) {
-            return
-        }
-        if ((kind == ActionAppKind.Messaging || kind == ActionAppKind.Email) &&
-            SocialInbox.hasInbox(app.packageName)
-        ) {
-            openSocialInbox(app)
             return
         }
         launchActionApp(app)
@@ -6150,7 +10289,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         when (kind) {
             ActionAppKind.Messaging, ActionAppKind.Email -> {
                 if (SocialInbox.hasInbox(app.packageName)) {
-                    openSocialInbox(app)
+                    launchActionApp(app)
                 } else {
                     pickAtApp(app)
                 }
@@ -6189,7 +10328,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             "?" -> ActionAppKind.Ai
             else -> return
         }
-        val apps = if (symbol == "@") installedForAt("") else installedFor(kind, "")
+        val apps = when (symbol) {
+            "@" -> installedForAt("")
+            ":", "：" -> postApps("")
+            else -> installedFor(kind, "")
+        }
         val app = apps.firstOrNull()
         if (app == null) {
             showToast("No apps for that command")
@@ -6245,28 +10388,46 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun openConversationNow(app: InstalledActionApp, contact: ContactEntry) {
-        val ok = runCatching { intents.openConversation(app, contact) }.getOrDefault(false)
-        if (ok) {
-            val where = if (
-                contact.name.isBlank() &&
-                SocialInbox.hasInbox(app.packageName) &&
-                allowsBrowser(app.packageName, SocialBrowserApps.BrowserCommand.MSG)
-            ) {
-                "the browser"
-            } else {
-                app.name
+        val result = runCatching { intents.openConversation(app, contact) }
+            .getOrDefault(com.madlauncher.action.OpenConversationResult.Failed)
+        when (result) {
+            com.madlauncher.action.OpenConversationResult.Automating -> {
+                showToast("Finding ${contact.name} in ${app.name}…")
+                LauncherCommands.suppressHomeBriefly(5_000L)
+                MadApp.instance.deferLauncherToBack()
+                closeActionBox()
             }
-            showToast("Opening ${contact.name} in $where")
-            LauncherCommands.suppressHomeBriefly()
-            MadApp.instance.deferLauncherToBack()
-            closeActionBox()
-        } else if (
-            SocialInbox.hasInbox(app.packageName) &&
-            !allowsBrowser(app.packageName, SocialBrowserApps.BrowserCommand.MSG)
-        ) {
-            showToast("Messages in ${app.name} aren't available in the app yet — see Settings → Current software limitations")
-        } else {
-            showToast("Couldn't open ${contact.name} in ${app.name}")
+            com.madlauncher.action.OpenConversationResult.AssistedClipboard -> {
+                showToast("Copied \"${contact.name}\" — paste into ${app.name} search")
+                LauncherCommands.suppressHomeBriefly()
+                MadApp.instance.deferLauncherToBack()
+                closeActionBox()
+            }
+            com.madlauncher.action.OpenConversationResult.Opened -> {
+                val where = if (
+                    contact.name.isBlank() &&
+                    SocialInbox.hasInbox(app.packageName) &&
+                    allowsBrowser(app.packageName, SocialBrowserApps.BrowserCommand.MSG)
+                ) {
+                    "the browser"
+                } else {
+                    app.name
+                }
+                showToast("Opening ${contact.name} in $where")
+                LauncherCommands.suppressHomeBriefly()
+                MadApp.instance.deferLauncherToBack()
+                closeActionBox()
+            }
+            com.madlauncher.action.OpenConversationResult.Failed -> {
+                if (
+                    SocialInbox.hasInbox(app.packageName) &&
+                    !allowsBrowser(app.packageName, SocialBrowserApps.BrowserCommand.MSG)
+                ) {
+                    showToast("Messages in ${app.name} aren't available in the app yet")
+                } else {
+                    showToast("Couldn't open ${contact.name} in ${app.name}")
+                }
+            }
         }
     }
 
@@ -6282,12 +10443,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     /**
-     * `&` flow after contact: messaging/email → clear field for message;
-     * call app → place voice call immediately.
+     * After Call/Message: open the contact in the chosen app.
      */
     fun pickLookupActionApp(app: InstalledActionApp, call: Boolean) {
         val contact = composeContact ?: return
-        if (call) {
+        val wantCall = call || composeKind == ActionAppKind.VoiceCall
+        if (wantCall) {
             composeKind = ActionAppKind.VoiceCall
             composeApp = app
             val result = runCatching { intents.voiceCall(app, contact) }.getOrElse { CallResult.Failed }
@@ -6488,184 +10649,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onQueryChange(value: String) {
-        if (value.isNotBlank()) commandPickerOpen = false
-        if (value.isBlank()) boxedConversions = emptyList()
-        if (consumeCurrencyEquals(value)) return
-        val continued = CalcParser.continueFromEquals(value) ?: continueInstant(value) ?: run {
-            if (value.trim() == "=") {
-                (command as? ActionCommand.Calc)?.let { CalcParser.continueValue(it.result) }
-            } else {
-                null
-            }
-        }
-        if (continued != null) {
-            calcMode = true
-            actionQuery = continued
-            scheduleInstantAnswer(continued)
-            return
-        }
-        if (consumeTranslateEquals(value)) return
-        // Commit tokens with trailing space → clear field for the payload body.
-        if (composeApp == null && composeContact == null) {
-            when {
-                !calcMode && CommonAppShortcuts.matchSpaceCommit(value) != null -> {
-                    beginCommonAddon(CommonAppShortcuts.matchSpaceCommit(value)!!)
-                    return
-                }
-                !calcMode && CommandAliases.isCalcCommit(value) -> {
-                    calcMode = true
-                    actionQuery = ""
-                    instantAnswer = null
-                    return
-                }
-                CommandAliases.isSymbolShortcutCommit(value) -> {
-                    commitSymbolFirstApp(value.trimEnd())
-                    return
-                }
-                composeKind != ActionAppKind.Messaging &&
-                    composeKind != ActionAppKind.Email &&
-                    CommandAliases.isChatCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.Messaging)
-                    return
-                }
-                composeKind != ActionAppKind.Social && CommandAliases.isSocialCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.Social)
-                    return
-                }
-                composeKind != ActionAppKind.VoiceCall && CommandAliases.isCallCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.VoiceCall)
-                    return
-                }
-                composeKind != ActionAppKind.VideoCall && CommandAliases.isVideoCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.VideoCall)
-                    return
-                }
-                !stickyCompose && CommandAliases.isStickyCommit(value) -> {
-                    stickyCompose = true
-                    composeKind = null
-                    composeApp = null
-                    spaceAddon = null
-                    spaceShortcutId = null
-                    actionQuery = ""
-                    return
-                }
-                spaceAddon != SpaceAddon.REMINDER && CommandAliases.isReminderCommit(value) -> {
-                    spaceAddon = SpaceAddon.REMINDER
-                    spaceShortcutId = null
-                    composeKind = null
-                    stickyCompose = false
-                    actionQuery = ""
-                    return
-                }
-                spaceAddon != SpaceAddon.SCHEDULE && CommandAliases.isScheduleCommit(value) -> {
-                    spaceAddon = SpaceAddon.SCHEDULE
-                    spaceShortcutId = null
-                    composeKind = null
-                    stickyCompose = false
-                    actionQuery = ""
-                    return
-                }
-                composeKind != ActionAppKind.Translator && CommandAliases.isTranslateCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.Translator)
-                    return
-                }
-                composeKind != ActionAppKind.Notes && CommandAliases.isNotesCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.Notes)
-                    return
-                }
-                composeKind != ActionAppKind.Ai && CommandAliases.isAiCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.Ai)
-                    return
-                }
-                composeKind != ActionAppKind.Nav && CommandAliases.isNavCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.Nav)
-                    return
-                }
-                composeKind != ActionAppKind.Contacts && CommandAliases.isAddContactCommit(value) -> {
-                    beginComposeAddon(ActionAppKind.Contacts)
-                    return
-                }
-                !calcMode && pendingUserShortcutPkg == null && CommandAliases.isUserShortcutCommit(value) -> {
-                    val pkg = (UserShortcuts.matchDetailed(value.trimEnd())?.second as? ActionCommand.OpenApp)
-                        ?.packageName
-                    if (pkg.isNullOrBlank()) return
-                    beginAddonForPackage(pkg)
-                    return
-                }
-                !contactLookupActive && CommandAliases.isContactLookupCommit(value) -> {
-                    contactLookupActive = true
-                    composeKind = null
-                    actionQuery = ""
-                    recipientQuery = ""
-                    refreshContacts()
-                    return
-                }
-            }
-        }
-        actionQuery = value
-        if (composeApp != null && composeContact == null) {
-            when (composeKind) {
-                ActionAppKind.Messaging, ActionAppKind.Email -> {
-                    recipientQuery = value.trim()
-                    refreshContacts()
-                }
-                ActionAppKind.VoiceCall, ActionAppKind.VideoCall -> {
-                    callContactQuery = value.trim()
-                    refreshContacts()
-                }
-                else -> Unit
-            }
-            instantAnswer = null
-            return
-        }
-        if (composeApp == null && composeContact == null &&
-            (contactLookupActive || CommandDetector.detect(value) is ActionCommand.ContactLookup)
+        // Some keyboards insert a space after "!". That space only means "show bangs".
+        val typed = if (value.matches(Regex("^!\\s+$"))) "!" else value
+        commandPickerOpen = false
+        commandFolder = null
+        if (composeApp != null || composeKind != null || composeContact != null ||
+            stickyCompose || calcMode || contactLookupActive || spaceAddon != null ||
+            pendingUserShortcutPkg != null
         ) {
-            recipientQuery = value.removePrefix("&").trimStart()
-            refreshContacts()
-            instantAnswer = null
-            return
+            clearCompose()
         }
-        if (composeApp == null) {
-            val cmd = CommandDetector.detect(value, skipUserShortcuts = calcMode)
-            when (cmd) {
-                is ActionCommand.Call -> callContactQuery = cmd.query
-                is ActionCommand.VideoCall -> callContactQuery = cmd.query
-                is ActionCommand.ContactLookup -> {
-                    contactLookupActive = true
-                    recipientQuery = cmd.filter
-                    refreshContacts()
-                }
-                is ActionCommand.QuickCombo -> {
-                    if (!cmd.hasContact && cmd.combo != UserShortcutCombo.SOCIAL) {
-                        val app = actionApps.resolvePackage(cmd.packageName)
-                        if (app != null) {
-                            when (cmd.combo) {
-                                UserShortcutCombo.CHAT -> pickAtApp(app)
-                                UserShortcutCombo.CALL -> pickApp(ActionAppKind.VoiceCall, app)
-                                UserShortcutCombo.VIDEO -> pickApp(ActionAppKind.VideoCall, app)
-                                UserShortcutCombo.SOCIAL -> Unit
-                            }
-                            if (cmd.payload.isNotBlank()) {
-                                when (cmd.combo) {
-                                    UserShortcutCombo.CHAT -> {
-                                        recipientQuery = cmd.payload
-                                        refreshContacts()
-                                    }
-                                    UserShortcutCombo.CALL, UserShortcutCombo.VIDEO -> {
-                                        callContactQuery = cmd.payload
-                                        refreshContacts()
-                                    }
-                                    else -> Unit
-                                }
-                            }
-                        }
-                    }
-                }
-                else -> Unit
-            }
+        actionQuery = typed
+        instantAnswer = null
+        personSheet = null
+        if (isTypedSearch(typed) || searchScope != null || bangScope != null) {
+            instantAnswerJob?.cancel()
+        } else {
+            scheduleInstantAnswer(typed)
         }
-        scheduleInstantAnswer(value)
+        schedulePeople(typed)
     }
 
     private fun scheduleInstantAnswer(query: String) {
@@ -6787,7 +10789,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             delay(280)
             val shown = withContext(Dispatchers.IO) {
                 LiveRates.translate(trimmed, fromCode, toCode)
-                    ?: offlineTranslation(trimmed, fromCode, toCode)
             }
             val refreshed = pins.map { pin ->
                 if (pin.code == toCode && !shown.isNullOrBlank()) {
@@ -6795,7 +10796,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     val updated = withContext(Dispatchers.IO) {
                         LiveRates.translate(trimmed, fromCode, pin.code)
-                            ?: offlineTranslation(trimmed, fromCode, pin.code)
                     }
                     if (updated.isNullOrBlank()) pin else pin.copy(text = updated)
                 }
@@ -6823,12 +10823,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private suspend fun offlineTranslation(text: String, fromCode: String?, toCode: String?): String? {
-        if (OfflinePack.TRANSLATE !in offlineModules) return null
-        val result = OnDeviceTranslator.translate(text, fromCode, toCode)
-        return (result as? OnDeviceTranslateUi.Done)?.text
-    }
-
     fun copyTranslatePreview() {
         val text = translatePreview?.trim().orEmpty()
         if (text.isBlank()) {
@@ -6847,15 +10841,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         when (id) {
             OfflinePack.CURRENCY -> downloadCurrencyModule()
-            OfflinePack.TRANSLATE -> downloadTranslateModule()
             else -> saveOfflineModules(offlineModules + id)
         }
     }
 
     private fun saveOfflineModules(ids: Set<String>) {
-        offlineModules = ids
-        store.offlineModuleIds = ids
-        store.offlinePackReady = OfflinePack.CURRENCY in ids || OfflinePack.TRANSLATE in ids
+        val cleaned = ids - "translate"
+        offlineModules = cleaned
+        store.offlineModuleIds = cleaned
+        store.offlinePackReady = OfflinePack.CURRENCY in cleaned
         offlinePackReady = store.offlinePackReady
         applyOfflineModules()
     }
@@ -6878,22 +10872,6 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }.onFailure {
                 showToast(it.message ?: "Couldn't download currency rates")
             }
-        }
-    }
-
-    private fun downloadTranslateModule() {
-        offlineModuleBusy = OfflinePack.TRANSLATE
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                OnDeviceTranslator.translate("hello", "en", "es")
-            }
-            offlineModuleBusy = null
-            if (result is OnDeviceTranslateUi.Error) {
-                showToast(result.message.ifBlank { "Couldn't download translation" })
-                return@launch
-            }
-            saveOfflineModules(offlineModules + OfflinePack.TRANSLATE)
-            showToast("Offline translation ready")
         }
     }
 
@@ -6944,249 +10922,72 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun runPrimaryAction() {
         eatActionEnter = true
-        val plus = CustomBang.parsePlus(actionQuery)
-        if (plus != null) {
-            if (plus.query.isNotBlank() && plus.appWord.isNotBlank()) {
-                val hit = AppFuzzy.rank(plus.appWord, apps, limit = 1, name = { it.label }).firstOrNull()
-                if (hit != null) {
-                    runAdHocAppSearch(hit, plus.query)
-                    return
-                }
-            }
-            startBangFromPlus(plus.appWord)
+        val q = actionQuery.trim()
+        val scope = searchScope
+        val bang = bangScope
+        if (scope != null) {
+            if (q.isNotEmpty()) searchInScope()
             return
         }
-        val custom = CustomBang.match(actionQuery, customBangs)
-        if (custom != null) {
-            runCustomBang(custom.first, custom.second)
+        if (bang != null) {
+            if (q.isNotEmpty()) runCatalogBang(bang, q)
             return
         }
-        val cmd = command
-        val app = composeApp
-        val kind = composeKind
-        val contact = composeContact
-        val catalogBang = if (appearanceSettings.webSearchEngine != WebSearchEngine.DUCKDUCKGO) {
-            null
-        } else {
-            BangCatalog.match(actionQuery)
+        if (tryRunTypedSearch(q)) return
+        val settings = matchingSettings(q)
+        if (settings.size == 1) {
+            openSettingsCommand(settings.first())
+            return
         }
-        val webBang = if (catalogBang == null) {
-            SearchableApps.parseWebBang(actionQuery, searchableApps)
-        } else {
-            null
+        val app = appNamed(q)
+        if (app != null) {
+            launchApp(app)
+            closeActionBox()
+            return
         }
-        when {
-            catalogBang != null -> runCatalogBang(catalogBang.first, catalogBang.second)
-            webBang != null -> runWebBang(webBang.first, webBang.second)
-            searchScope != null && actionQuery.isNotBlank() -> searchInScope()
-            app != null && kind == ActionAppKind.Social && actionQuery.isNotBlank() -> {
-                val result = runCatching { intents.sharePost(app, actionQuery) }.getOrElse { PostResult.Failed }
-                announcePost(app, result, composerOnly = false)
-            }
-            app != null && contact != null && actionQuery.isNotBlank() && kind == ActionAppKind.Email -> {
-                runCatching { intents.sendEmail(app, contact, actionQuery) }
-                showToast("Email ${contact.name}")
-                closeActionBox()
-            }
-            app != null && contact != null && actionQuery.isNotBlank() -> {
-                dispatchMessage(app, contact, actionQuery)
-            }
-            app != null && kind == ActionAppKind.Nav && actionQuery.isNotBlank() -> {
-                navigateWith(app, actionQuery)
-            }
-            app != null && kind == ActionAppKind.Notes && actionQuery.isNotBlank() -> {
-                pickNotesApp(app, actionQuery)
-            }
-            app != null && kind == ActionAppKind.Translator && actionQuery.isNotBlank() -> {
-                pickTranslatorApp(app, actionQuery)
-            }
-            app != null && kind == ActionAppKind.Ai -> {
-                askAi(app, actionQuery)
-            }
-            app != null && kind == ActionAppKind.Contacts && actionQuery.isNotBlank() -> {
-                pickAddContactApp(app, actionQuery)
-            }
-            cmd is ActionCommand.Call && CommandDetector.isPhoneLike(cmd.query) -> {
-                val app = composeApp
-                if (app != null && composeKind == ActionAppKind.VoiceCall) {
-                    runCatching {
-                        intents.voiceCall(
-                            app,
-                            ContactEntry(id = "dial", name = cmd.query.trim(), phone = cmd.query.trim()),
-                        )
-                    }
-                } else {
-                    runCatching { intents.dial(cmd.query) }
-                }
-                closeActionBox()
-            }
-            cmd is ActionCommand.VideoCall && CommandDetector.isPhoneLike(cmd.query) -> {
-                val app = composeApp
-                if (app != null && composeKind == ActionAppKind.VideoCall) {
-                    runCatching {
-                        intents.videoCall(
-                            app,
-                            ContactEntry(id = "dial", name = cmd.query.trim(), phone = cmd.query.trim()),
-                        )
-                    }
-                } else {
-                    runCatching { intents.videoDial(cmd.query) }
-                }
-                closeActionBox()
-            }
-            cmd is ActionCommand.Call && CommandDetector.isSymbolFilter(actionQuery) -> {
-                launchOrPromptFilter(
-                    installedFor(ActionAppKind.VoiceCall, cmd.query),
-                    "No calling apps found",
-                    "Pick a calling app",
-                )
-            }
-            cmd is ActionCommand.VideoCall && CommandDetector.isSymbolFilter(actionQuery) -> {
-                launchOrPromptFilter(
-                    installedFor(ActionAppKind.VideoCall, cmd.query),
-                    "No video-call apps found",
-                    "Pick a video-call app",
-                )
-            }
-            cmd is ActionCommand.ContactLookup -> {
-                if (composeContact == null) {
-                    if (actionQuery.isBlank() && !contactLookupActive) {
-                        contactLookupActive = true
-                        refreshContacts()
-                    } else {
-                        // Try resolve typed name as contact.
-                        val matches = contacts.filter {
-                            it.name.contains(actionQuery.trim(), ignoreCase = true)
-                        }
-                        matches.firstOrNull()?.let { pickLookupContact(it) }
-                            ?: showToast("Pick a contact")
-                    }
-                } else if (composeApp == null) {
-                    showToast("Pick a message or call app")
-                }
-            }
-            cmd is ActionCommand.PostPick -> {
-                val apps = installedFor(ActionAppKind.Social, cmd.filter.trim())
-                if (CommandDetector.isSymbolFilter(actionQuery)) {
-                    launchOrPromptFilter(apps, "No social apps found", "Pick a social app")
-                } else {
-                    when {
-                        apps.size == 1 -> openSocialComposer(apps.first())
-                        apps.isEmpty() -> showToast("No social apps found")
-                        else -> showToast("Pick a social app")
-                    }
-                }
-            }
-            cmd is ActionCommand.ChatPick -> {
-                val apps = installedForAt(cmd.filter)
-                if (CommandDetector.isSymbolFilter(actionQuery)) {
-                    launchOrPromptFilter(apps, "No messaging apps found", "Pick a messaging app")
-                } else {
-                    when {
-                        apps.size == 1 -> pickAtApp(apps.first())
-                        apps.isEmpty() -> showToast("No messaging apps found")
-                        else -> showToast("Pick a messaging app")
-                    }
-                }
-            }
-            cmd is ActionCommand.QuickCombo -> runQuickCombo(cmd)
-            cmd is ActionCommand.OpenApp -> runUserShortcut(cmd.packageName, cmd.payload)
-            cmd is ActionCommand.OpenCommonApp -> runCommonShortcut(cmd)
-            cmd is ActionCommand.Help -> {
-                // Command list is already showing in Action Box.
-            }
-            cmd is ActionCommand.AddUserCommand -> {
-                // Wizard stays in the Action Box pill.
-            }
-            cmd is ActionCommand.UpdateApps -> {
-                val ok = runCatching { intents.openAppUpdates() }.getOrDefault(false)
-                if (!ok) showToast(overlayString(R.string.toast_updates_unavailable))
-                closeActionBox()
-            }
-            cmd is ActionCommand.BarrelRoll -> playBarrelRoll()
-            cmd is ActionCommand.SystemSettings -> {
-                runCatching { intents.openSystemSettings() }
-                closeActionBox()
-            }
-            cmd is ActionCommand.LauncherSettings -> {
-                if (independentActionBox) openHomeSettings() else {
-                    closeActionBox()
-                    openHomeSettings()
-                }
-            }
-            cmd is ActionCommand.ActionBoxSettings -> {
-                if (independentActionBox) openActionBoxSettings() else {
-                    closeActionBox()
-                    openActionBoxSettings()
-                }
-            }
-            cmd is ActionCommand.Reminder -> saveReminder(cmd.text)
-            cmd is ActionCommand.Note -> saveNote(cmd.text, cmd.floating)
-            cmd is ActionCommand.NotePick -> {
-                val apps = installedFor(ActionAppKind.Notes, "")
-                val target = composeApp.takeIf { composeKind == ActionAppKind.Notes } ?: apps.firstOrNull()
-                when {
-                    target != null -> pickNotesApp(target, cmd.text)
-                    else -> showToast("No notes apps installed")
-                }
-            }
-            cmd is ActionCommand.AddContact -> {
-                val apps = installedFor(ActionAppKind.Contacts, "")
-                val target = composeApp.takeIf { composeKind == ActionAppKind.Contacts }
-                    ?: apps.firstOrNull { ActionApps.isReliableContactInsert(it.packageName) }
-                when {
-                    target != null -> pickAddContactApp(target, cmd.details.ifBlank { actionQuery })
-                    else -> showToast("No contacts apps installed")
-                }
-            }
-            cmd is ActionCommand.Navigate -> {
-                val dest = cmd.destination.trim().ifBlank { actionQuery.trim() }
-                val apps = installedFor(ActionAppKind.Nav, "")
-                val target = composeApp.takeIf { composeKind == ActionAppKind.Nav } ?: apps.firstOrNull()
-                when {
-                    dest.isBlank() -> showToast("Type a destination")
-                    target != null -> navigateWith(target, dest)
-                    else -> showToast("No maps app installed")
-                }
-            }
-            cmd is ActionCommand.Translate -> {
-                val apps = installedFor(ActionAppKind.Translator, "")
-                val text = parsedTranslate(actionQuery).text.ifBlank { cmd.tail.trim() }
-                val target = composeApp.takeIf { composeKind == ActionAppKind.Translator } ?: apps.firstOrNull()
-                when {
-                    text.isBlank() -> showToast("Type text to translate first")
-                    target != null -> pickTranslatorApp(target, cmd.tail)
-                    else -> copyTranslatePreview()
-                }
-            }
-            cmd is ActionCommand.AiAsk -> {
-                if (CommandDetector.isSymbolFilter(actionQuery)) {
-                    launchOrPromptFilter(
-                        installedFor(ActionAppKind.Ai, cmd.prompt),
-                        "No AI assistants installed",
-                        "Pick an AI assistant",
-                    )
-                } else {
-                    val apps = installedFor(ActionAppKind.Ai, "")
-                    val target = composeApp.takeIf { composeKind == ActionAppKind.Ai } ?: apps.firstOrNull()
-                    when {
-                        target != null -> askAi(target, cmd.prompt)
-                        else -> showToast("No AI assistants installed")
-                    }
-                }
-            }
-            cmd is ActionCommand.Calc -> {
-                val copied = instantAnswer?.takeIf { it.fromDuckDuckGo }?.text ?: cmd.result.answer
-                copyText(copied)
-                showToast("Copied $copied")
-            }
-            isRecipientPickStep() -> tryPickRecipientFromQuery()
-            cmd is ActionCommand.None && actionQuery.isNotBlank() -> {
-                runCatching { intents.webSearch(actionQuery, appearanceSettings.webSearchEngine) }
-                showToast("Search: $actionQuery")
-                closeActionBox()
-            }
+        val onePerson = peopleHits.singleOrNull()
+        if (onePerson != null && !q.startsWith("!")) {
+            openPeopleHit(onePerson, forceChooser = false)
+            return
         }
+        if (q.isNotEmpty()) searchWeb(q)
+    }
+
+    /** abs, ls, and ss, plus all three when the query is "settings". */
+    fun matchingSettings(query: String): List<String> {
+        val q = query.trim().removePrefix("/").lowercase()
+        if (q.length < 2) return emptyList()
+        if (q.length >= 3 && "settings".startsWith(q)) return listOf("abs", "ls", "ss")
+        return buildList {
+            if ("abs".startsWith(q) || q.startsWith("actionbox") || q.startsWith("action box")) add("abs")
+            if (q == "ls" || q.startsWith("launcher")) add("ls")
+            if (q == "ss" || q.startsWith("system")) add("ss")
+        }
+    }
+
+    fun openSettingsCommand(id: String) {
+        when (id) {
+            "abs" -> openActionBoxSettings()
+            "ls" -> openHomeSettings()
+            "ss" -> openSystemSettings()
+        }
+    }
+
+    /** An installed app the typed text is trying to open, rather than search for. */
+    private fun appNamed(query: String): LaunchableApp? {
+        val q = query.trim()
+        if (q.length < 2 || q.startsWith("!")) return null
+        apps.firstOrNull {
+            it.packageName != "com.madlauncher" &&
+                it.packageName != "com.madlauncher.actionbox" &&
+                it.label.equals(q, ignoreCase = true)
+        }?.let { return it }
+        val prefix = apps.filter {
+            it.packageName != "com.madlauncher" &&
+                it.packageName != "com.madlauncher.actionbox" &&
+                it.label.startsWith(q, ignoreCase = true)
+        }
+        return prefix.singleOrNull()
     }
 
     private fun copyText(text: String) {
@@ -7300,6 +11101,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         runCatching { intents.navigate(app, destination) }
         closeActionBox()
+    }
+
+    private fun openAiAskInBrowser(agent: com.madlauncher.action.AiAgents.Agent, prompt: String) {
+        val url = com.madlauncher.action.AiAgents.askUrl(agent, prompt)
+        val opened = com.madlauncher.action.ReusedBrowser.open(app, url) ||
+            runCatching {
+                app.startActivity(
+                    Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+                true
+            }.getOrDefault(false)
+        if (opened) {
+            showToast("Asking ${agent.label}")
+            closeActionBox()
+        } else {
+            showToast("Couldn't open ${agent.label}")
+        }
+    }
+
+    /** Prefer PackageManager over the drawer list — an agent can be installed but hidden. */
+    private fun resolveInstalledAi(agent: com.madlauncher.action.AiAgents.Agent): InstalledActionApp? {
+        for (pkg in agent.packages) {
+            actionApps.resolvePackage(pkg)?.let { return it }
+            actionApps.find(com.madlauncher.action.ActionAppKind.Ai, pkg)?.let { return it }
+        }
+        return null
     }
 
     fun askAi(app: InstalledActionApp, prompt: String) {
@@ -7434,7 +11263,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun searchableAppLists(): Pair<List<SpaceCapableApp>, List<LaunchableApp>> {
         val ctx = getApplication<Application>()
-        return AppSpaceCapability.partition(ctx, apps, searchableApps, ctx.packageName)
+        val (ready, rest) = AppSpaceCapability.partition(ctx, apps, searchableApps, ctx.packageName)
+        val friendly = ready.filter { FriendlyApps.canSearch(it.app.packageName) }
+        val held = ready.filter { !FriendlyApps.canSearch(it.app.packageName) }.map { it.app }
+        return friendly to (held + rest).distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
     }
 
     fun submitSearchableApp(app: LaunchableApp) {
@@ -7458,15 +11290,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun submitHelpImprove(name: String, email: String, report: String) {
+        if (helpImproveSending) return
         if (report.isBlank()) {
             showToast("Write an idea or bug report first")
             return
         }
+        helpImproveSending = true
         viewModelScope.launch {
             val ctx = getApplication<Application>()
             val result = FeedbackSubmitter.submitHelpImprove(ctx, madVersionName(), name, email, report)
-            showToast(result.message)
+            helpImproveSending = false
+            if (result.outcome == FeedbackSubmitter.SubmitOutcome.GITHUB_OK) {
+                helpImproveThanks = true
+            } else {
+                showToast(result.message)
+            }
         }
+    }
+
+    fun dismissHelpImproveThanks() {
+        helpImproveThanks = false
     }
 
     private fun overlayString(id: Int, vararg args: Any): String {

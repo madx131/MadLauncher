@@ -56,6 +56,7 @@ import com.madlauncher.data.LaunchableApp
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.ui.theme.LocalMadTheme
 import com.madlauncher.ui.theme.MadColors
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun BottomDock(vm: LauncherViewModel) {
@@ -102,7 +103,7 @@ fun BottomDock(vm: LauncherViewModel) {
                     .align(Alignment.Center)
                     .fillMaxWidth(0.28f)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
+                    .clip(lookCorner())
                     .background(c.primary.copy(alpha = 0.7f)),
             )
         }
@@ -183,7 +184,7 @@ private fun DockSlotView(
                 vm.dockDropRects[index] = RectF(b.left, b.top, b.right, b.bottom)
             }
             .then(if (aiming) Modifier.padding(horizontal = 3.dp, vertical = 2.dp) else Modifier)
-            .dropAimTile(aiming, hovered, c.primary)
+            .dropAimTile(aiming, hovered, c.primary, lookCorner())
             .then(if (aiming) Modifier.padding(3.dp) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
@@ -238,6 +239,7 @@ private fun SpecialDockIcon(
             coordinates = coords,
             onPositioned = { coords = it },
             onTap = { vm.activateDockSlot(index) },
+            onMenu = { vm.showIconMenu(dummy, "dock", dockIndex = index) },
             onHoldStart = { vm.beginAppHold(dummy, "dock", dockIndex = index) },
             onMove = { x, y, moved -> vm.updateHoldPointer(x, y, moved) },
             onHoldEnd = { vm.endAppHold() },
@@ -275,6 +277,7 @@ private fun AppDockIcon(vm: LauncherViewModel, index: Int, app: LaunchableApp, c
                 coordinates = coords,
                 onPositioned = { coords = it },
                 onTap = { vm.activateDockSlot(index) },
+                onMenu = { vm.showIconMenu(app, "dock", dockIndex = index) },
                 onHoldStart = { vm.beginAppHold(app, "dock", dockIndex = index) },
                 onMove = { x, y, moved -> vm.updateHoldPointer(x, y, moved) },
                 onHoldEnd = { vm.endAppHold() },
@@ -318,9 +321,7 @@ private fun DockLabel(text: String, color: Color, labelSp: Float) {
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
         style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
+        modifier = Modifier.padding(horizontal = 4.dp),
     )
 }
 
@@ -343,7 +344,11 @@ private fun ActionsPill(vm: LauncherViewModel, index: Int, c: MadColors, text: C
                 .height(iconSize)
                 .clip(RoundedCornerShape(iconSize / 2))
                 .background(pill.copy(alpha = 0.22f))
-                .border(1.dp, pill.copy(alpha = 0.55f), RoundedCornerShape(iconSize / 2))
+                .border(
+                    1.dp,
+                    vm.displayAppearance.actionBoxPillBorderColor.copy(alpha = 0.55f),
+                    RoundedCornerShape(iconSize / 2),
+                )
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),

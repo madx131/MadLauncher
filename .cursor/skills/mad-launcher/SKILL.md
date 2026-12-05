@@ -55,9 +55,9 @@ Assemble also writes `versions/{Product}-{versionName}-latest.apk` and demotes t
 **Source of truth:** status-bar shade for live unread.
 
 - **`@` apps** = `ActionApps` Messaging + Email packages (`installedMessagingPkgs`). Keep them **in the shade** (do **not** long-snooze).
-- **Notifications window** = one full-shade copy. Internal tabs: Messages (`NotifClassifier.isMessagingWindow`) vs System & apps (everything else + media). Do **not** split into two floating windows.
+- **Notifications** show on the MadGlance **Badges** row (active shade + `canShowBadge`). There is no MAD notification window and no floating shade mirror. Opening the shade is a shortcut: **Notification shade** in Add shortcut and on a nav button.
 - **Badges** = **active** notifications + `Ranking.canShowBadge` + `max(1, number)`; skip group summaries. Do **not** count year-long snooze / `hiddenFromShade` ghosts.
-- **Two-way sync:** shade dismiss/open → MAD drops that key; MAD dismiss/mark-read → `cancelNotification` on the same key. If the row is **still active** after cancel (HyperOS / ColorOS / some EMUI), snooze that key only — do **not** snooze when cancel already worked (Pixel / Samsung / MAD OS). Do **not** year-snooze `@` apps just to hide them from the shade while they still show in MAD.
+- **Badges follow the shade.** Dismissing or opening a notification in the system shade drops that badge on MadGlance and on app icons. There is no MAD notification list.
 - Opening a messaging/email app → `NotificationHub.requestClearPackage` (clear shade + MAD for that package).
 
 Key files: `MadNotificationListener.kt`, `NotificationHub.kt`, `SystemBadgeHub.kt`, `NotifClassifier.kt`, `ShadeFilter.kt`.
@@ -79,50 +79,52 @@ Key files: `SystemQsMirror.kt`, `QsTileActions.kt`, `QsStateReader.kt`, `Launche
 
 ## Nav shortcuts
 
-**Off by default** (`experimentalNavShortcuts` in AppearanceSettings). Settings hub does not list them; turn on under Settings → Extras → Experimental, then open the placements editor.
+Nav shortcuts are a hub row, not an Experimental toggle. The on/off toggle is the only control — there is no Classic / Nav bar mode picker. Turning it on uses the nav-bar seats; turning it off leaves the system nav bar alone and keeps saved placements. On phones that are not MAD OS, the settings row and the page say accessibility access is required.
 
-When off: do not show nav-bar overlay buttons, do not intercept nav taps, keep saved placements.
+When on: each seat runs a shortcut from Add shortcut, plus every gesture action (drawer, search, notification shade, Quick Settings, recents, edit home, lock). The button reads the saved action at the moment it is tapped. On **MAD OS** (Note 7 / priv-app), do **not** send the user to Accessibility settings — the system draws the buttons. Sideloaded installs draw them with the Mad Launcher accessibility service. **Power** and **Lock** also need that service. Permissions and the setup wizard list Accessibility as optional for the nav bar and the power menu shortcut. Do not make it required.
 
-When on: overlays/gestures use saved placements. On **MAD OS** (Note 7 / priv-app), do **not** send the user to Accessibility settings. Nav shortcuts use a11y overlays unless SystemUI actually owns them (`/system/etc/mad/systemui_native` or `STATUS_BAR_SERVICE`). Auto-enable the service in the background. Sideloaded installs still use a11y overlays in `MadAccessibilityService`.
+Nav-bar buttons sit on the black system bar with a transparent background. The glyph follows the look: hard pixels for 8-bit, 16-bit, and 32-bit, a smooth white icon for the other looks. The accessibility service name is **Mad Launcher**.
 
 Open panels via:
 
-1. `MadApp.openLauncherPanel(panel)` — no-op if nav shortcuts experimental is off; stock shade when MAD windows Experimental is off; MAD windows when on (`panelOpener` + `LauncherCommands.request`)
+1. `MadApp.openLauncherPanel(panel)` — no-op if nav shortcuts experimental is off; otherwise the system shade
 2. `MainActivity` extras `open=notifications|quicksettings|systemnotifs`
 
-Home race: opening a **MAD** panel suppresses `goHome` / `homePressed` briefly (`LauncherCommands.isHomeSuppressed`). `homePressed` closes Notifications/QS/System (intentional for real Home).
+Home race: opening a panel suppresses `goHome` / `homePressed` briefly (`LauncherCommands.isHomeSuppressed`). `homePressed` closes open MAD panels (intentional for real Home).
 
 Do not reopen BootBurst-style boot paths that made cold start slower.
 
 ## Recents
 
-**Off by default** (`experimentalMadRecents`). Pinch-out / Recents actions open the **system Overview**. Settings → Extras → Experimental → MAD Recents window turns on MAD's `RecentsPanel` (needs Usage access). The drawer Recent row is unrelated.
+**Off by default** (`experimentalMadRecents`). Pinch-out / Recents actions open the **system Overview**. Settings → Extras → MAD Recents window turns it on (needs Usage access). There is no Experimental page. The drawer Recent row is unrelated.
 
 ## ActionBox
 
-- Commands use **Space**, not symbols: `msg ` message, `post ` social, `call ` / `video `, `ai `, `contact `, `note `, `go `, `sticky `, `remind `, `schedule `. `@` `#` `:` `*` `?` are **filters** for those app kinds: tap opens the app, long-press does the Space addon. Bare symbol + Space (`@ `, `# `, …) and word + Space (`msg `, `go `, `post `, …) run the Space addon on the **first app** in that command’s ActionBox Settings list (drag order is used; system default is not pinned). `&` is still contact lookup. `/n` `/g` still work if you type them.
-- `msg ` / `@` → chats and **DMs**. WhatsApp/Telegram/SMS pick a contact. X, Instagram, Facebook, TikTok, Snapchat, LinkedIn, Threads open that app’s inbox (no separate DM app).
-- `post ` / `: ` → **post composer** (Facebook/Instagram: leave Reels/feed, tap What's on your mind / Create; do not fill/post).
-- Two keys on app aliases (`gm`, `yt`, `ig`, `x`, `waze`, …): **Space always searches** (posts, Play, a map place with no trip). **Enter does it** — bare word opens the app; `ig hello` posts; `waze home` navigates; `yt cats` searches. `post ` still opens the composer. `!gm query` / `!ig cats` always the **website in the browser**.
-- First Action Box open shows **How it works** (four cards). Replay from ABS or `help`.
-- ABS hub is grouped (Apps / Do / MAD) with a key legend. **Searchable apps**: curated URL (including social post lookup) or common SEARCH/NAV — **not** SearchableInfo alone (AdAway). **Submit for integration** → GitHub `reports/searchable/`.
-- **Your commands**: open an app, or a **quick combo** (message / post / call / video) with a pre-selected app and optional contact. Not free-form scripts.
-- Command pickers and symbol+Space use the **edited list order** in ActionBox Settings (drag to set the first app). The system default is labeled but not forced to the top.
-- Opening ActionBox Settings after a new app is installed offers a 2–3 letter Your-commands shortcut, with ABS-style suggestions (`gm`, `yt`, `wa`). First ABS open only snapshots installed apps so existing phones are not spammed.
-- `update` / `updates` opens GetApps or Play Store on the updates list (user taps Update all). Hidden: type **do a barrel roll** for a 360° spin.
+- Action Box is a search field: apps, web search, DuckDuckGo `!` shortcuts, and instant answers. Home shortcuts are made on the launcher (long-press the page, Add shortcut), not as a typed-command list in settings.
+- Installed apps in the browser category get a search bang even when DuckDuckGo has no bang for them (Vivaldi and the rest). `!` and the long-press Search row open a web search in that browser.
+- **ActionBox Settings** is the pill (size, font, buttons, colors), the search engine, offline modules, the help menu, and — while the engine is DuckDuckGo — **Search shortcuts** (instant answers and your `!` words). Do not put the old msg / post / call / symbol catalog back on that screen.
+- The old typed commands (words, symbols, short names, Hebrew and Russian) are archived at `archive/old-actionbox-commands.json` for later ideas. The pill can still match those words; they are not a settings surface.
+- Green check means the words stay inside the app: **X**, **YouTube**, **YouTube Music**, **LibreTube**, **VLC**, **Spotify**, **Play Store**, **Maps**, **Gmail**, **Translate**, **Photos**, **Drive**, **Chrome**, the **Google** app, and **Amazon**. Photos is also a blue empty search screen. Calendar's search activity is not exported, so it gets no check. A website link is not a green check. `!` uses that in-app handoff when the app is installed, and the website otherwise. How it works was removed; do not restore it.
+- There is no Current software limitations page. Badges, opening the system shade, and nav shortcuts are working features. Do not add that page back, and do not put dropped command paths on a limitations list (posts, in-app DMs, recent people, contact lookup, Ask AI, translate, notes, navigation, calls in other apps).
+- Icons (shape, badges, styles, packs) are a row under **Themes**. Back from Icons returns to Themes.
+- `update` / `updates` opens GetApps or Play Store on the updates list. Hidden: type **do a barrel roll** for a 360° spin.
 
 ## Language packs and reports
 
 - Overlay JSON lives in GitHub `lang/` (ISO 639-2/T names: `heb.json`, `rus.json`). English is bundled `strings.xml`; `eng.json` is the translator master and is not shipped in the APK.
 - Packs are copied into `assets/lang` at build so public APKs can apply Hebrew and others without a GitHub token.
-- Distributor builds can still list and refresh via the GitHub Contents API (`GET /repos/madx131/MadLauncher/contents/lang`) with `MAD_REPO_TOKEN`. Do not use Google Drive or unauthenticated raw URLs.
-- Share MAD: GitHub raw APK URLs are private. Send the public APK file from Settings → Extras → Share MAD.
-- Compatibility reports: Settings → Extras → Not working → Re-check (probe only) → confirm upload to `reports/compat/`.
+- The repo is public. Listing and downloading `lang/` works without a token. Uploads (`reports/`) still need `MAD_REPO_TOKEN`. Do not use Google Drive.
+- Share MAD: the GitHub repo is public (Apache 2.0). The raw APK URL works without a login. Send APK from Settings → Extras → Share MAD still shares the file.
+- There is no Not working row and no compatibility-report upload from settings. Do not add one.
 - Bug / free-word: Settings → Extras message form → `reports/messages/`.
 
 ## Contracts
 
 Before changing notifs / QS / nav / icons / widgets, read [CONTRACTS.md](CONTRACTS.md). Prefer fixing contract breaks over open-ended HyperOS debugging.
+
+## Wallpaper theme
+
+The whole-image matcher is approved. Before changing `WallpaperColorExtractor`, read [wallpaper-theme/SKILL.md](../wallpaper-theme/SKILL.md).
 
 ## After non-trivial changes
 

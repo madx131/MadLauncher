@@ -1,5 +1,6 @@
 package com.madlauncher.action
 
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -105,8 +106,26 @@ class CommonAppShortcutsTest {
         assertEquals("youtube", CommonAppShortcuts.matchExact("yt")?.id)
         assertEquals("ytmusic", CommonAppShortcuts.matchExact("ytm")?.id)
         assertEquals("ytmusic", CommonAppShortcuts.matchExact("ytmusic")?.id)
+        assertEquals("libretube", CommonAppShortcuts.matchExact("lt")?.id)
+        assertEquals("vlc", CommonAppShortcuts.matchExact("vlc")?.id)
+        assertEquals(SpaceAddon.SEARCH, CommonAppShortcuts.byId("ytmusic")?.addon)
+        assertEquals(SpaceAddon.SEARCH, CommonAppShortcuts.byId("libretube")?.addon)
+        assertEquals(SpaceAddon.SEARCH, CommonAppShortcuts.byId("vlc")?.addon)
         assertEquals("calculator", CommonAppShortcuts.matchSpaceCommit("calc ")?.id)
         assertEquals("calendar", CommonAppShortcuts.matchSpaceCommit("cal ")?.id)
+    }
+
+    @After
+    fun clearDisabled() {
+        CommonAppShortcuts.replaceDisabled(emptySet())
+    }
+
+    @Test
+    fun disabledPhraseDoesNotMatch() {
+        CommonAppShortcuts.replaceDisabled(setOf("yt", "youtube"))
+        assertNull(CommonAppShortcuts.matchExact("yt"))
+        assertNull(CommonAppShortcuts.matchPayload("yt cats"))
+        assertEquals("ytmusic", CommonAppShortcuts.matchExact("ytm")?.id)
     }
 
     @Test

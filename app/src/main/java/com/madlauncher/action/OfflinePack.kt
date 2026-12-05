@@ -10,7 +10,6 @@ object OfflinePack {
     const val CALC = "calc"
     const val CONVERSIONS = "conversions"
     const val CURRENCY = "currency"
-    const val TRANSLATE = "translate"
 
     data class Module(val id: String, val name: String)
 
@@ -20,7 +19,6 @@ object OfflinePack {
         Module(CALC, "Calculator"),
         Module(CONVERSIONS, "Unit conversion"),
         Module(CURRENCY, "Currency"),
-        Module(TRANSLATE, "Offline translation"),
     )
 
     fun catalog(context: Context): List<Module> {

@@ -145,7 +145,7 @@ object CallAppRegistry {
             .toMutableList()
         val seen = fromCatalog.map { it.packageName }.toMutableSet()
 
-        // Stock dialer only — never merge every ACTION_DIAL handler (browser, etc.).
+        // Real dialers only — never merge every ACTION_DIAL handler (browser, Zoom, etc.).
         discoverDialer(context.packageManager, context.packageName, seen, fromCatalog)
 
         val f = filter.trim().lowercase()
@@ -162,27 +162,28 @@ object CallAppRegistry {
         seen: MutableSet<String>,
         into: MutableList<InstalledActionApp>,
     ) {
-        if (into.any { ContactReach.isDialerPackage(it.packageName) }) return
+        val probe = Intent(Intent.ACTION_DIAL, Uri.parse("tel:1234567890"))
+        val preferred = runCatching {
+            pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        }.getOrNull()
         val resolves = runCatching {
-            pm.queryIntentActivities(
-                Intent(Intent.ACTION_DIAL, Uri.parse("tel:1234567890")),
-                PackageManager.MATCH_DEFAULT_ONLY,
-            )
+            pm.queryIntentActivities(probe, PackageManager.MATCH_ALL)
         }.getOrDefault(emptyList())
         for (ri in resolves) {
-            val pkg = ri.activityInfo?.packageName ?: continue
+            val activity = ri.activityInfo ?: continue
+            if (!activity.exported) continue
+            val pkg = activity.packageName ?: continue
             if (pkg == self || pkg == "android") continue
-            if (!ContactReach.isDialerPackage(pkg)) continue
+            if (pkg != preferred && !ContactReach.isDialerPackage(pkg)) continue
             if (!seen.add(pkg)) continue
-            into.add(0,
+            into.add(
                 InstalledActionApp(
-                    name = ri.loadLabel(pm)?.toString() ?: "Phone",
+                    name = ri.loadLabel(pm)?.toString()?.ifBlank { null } ?: "Phone",
                     packageName = pkg,
                     color = Color(0xFF81A1C1),
                     icon = runCatching { ri.loadIcon(pm) }.getOrNull(),
                 ),
             )
-            break
         }
     }
 

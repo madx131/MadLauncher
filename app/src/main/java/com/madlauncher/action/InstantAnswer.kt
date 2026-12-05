@@ -78,6 +78,18 @@ object InstantAnswerClient {
         return InstantModules.localAnswer(query)
     }
 
+    /** A short DuckDuckGo fact for a subtitle. No local calc, and no Action Box command filter. */
+    fun fact(query: String): InstantAnswer? {
+        val q = query.trim()
+        if (q.length < 2 || q.length > 200) return null
+        val encoded = URLEncoder.encode(q, StandardCharsets.UTF_8.name())
+        val url = com.madlauncher.data.DuckDuckGoApp.tag(
+            "https://api.duckduckgo.com/?q=$encoded&format=json&no_html=1&skip_disambig=1",
+        )
+        val body = runCatching { httpGet(url) }.getOrNull() ?: return null
+        return parse(body)
+    }
+
     fun fetch(query: String): InstantAnswer? {
         if (!shouldLookup(query)) return null
         when (LiveRates.classify(query)) {

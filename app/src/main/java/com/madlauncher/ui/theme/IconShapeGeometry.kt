@@ -17,6 +17,7 @@ internal object IconShapeGeometry {
     fun logoSlot(shape: IconShapeId): IconLogoSlot = when (shape) {
         IconShapeId.HEXAGON -> IconLogoSlot(0.50f, 0.50f, 0.82f)
         IconShapeId.DIAMOND -> IconLogoSlot(0.50f, 0.50f, 0.58f)
+        IconShapeId.STEPPED, IconShapeId.CHAMFER -> IconLogoSlot(0.50f, 0.50f, 0.72f)
         else -> IconLogoSlot()
     }
 
@@ -24,6 +25,8 @@ internal object IconShapeGeometry {
         when (shape) {
             IconShapeId.HEXAGON -> roundedPolyline(hexPoints(width, height), min(width, height) * 0.07f)
             IconShapeId.DIAMOND -> roundedPolyline(diamondPoints(width, height), min(width, height) * 0.06f)
+            IconShapeId.STEPPED -> steppedPoints(width, height)
+            IconShapeId.CHAMFER -> chamferPoints(width, height)
             else -> emptyList()
         }
 
@@ -40,6 +43,49 @@ internal object IconShapeGeometry {
         val box = width * height
         if (box <= 0f) return 0f
         return abs(signedArea(poly)).toFloat() / box
+    }
+
+    /** Two stair steps on each corner. Hard pixels, no curve. [maxCut] keeps a window from eating its text. */
+    fun steppedPoints(w: Float, h: Float, maxCut: Float = Float.MAX_VALUE): List<Pair<Float, Float>> {
+        val s = min(min(w, h) * 0.22f, maxCut)
+        val s2 = s * 0.5f
+        return listOf(
+            s to 0f,
+            w - s to 0f,
+            w - s to s2,
+            w - s2 to s2,
+            w - s2 to s,
+            w to s,
+            w to h - s,
+            w - s2 to h - s,
+            w - s2 to h - s2,
+            w - s to h - s2,
+            w - s to h,
+            s to h,
+            s to h - s2,
+            s2 to h - s2,
+            s2 to h - s,
+            0f to h - s,
+            0f to s,
+            s2 to s,
+            s2 to s2,
+            s to s2,
+        )
+    }
+
+    /** One straight cut on each corner. [maxCut] keeps a window from eating its text. */
+    fun chamferPoints(w: Float, h: Float, maxCut: Float = Float.MAX_VALUE): List<Pair<Float, Float>> {
+        val c = min(min(w, h) * 0.22f, maxCut)
+        return listOf(
+            c to 0f,
+            w - c to 0f,
+            w to c,
+            w to h - c,
+            w - c to h,
+            c to h,
+            0f to h - c,
+            0f to c,
+        )
     }
 
     private fun diamondPoints(w: Float, h: Float): List<Pair<Float, Float>> = listOf(

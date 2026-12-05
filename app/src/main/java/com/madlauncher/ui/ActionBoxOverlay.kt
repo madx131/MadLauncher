@@ -27,12 +27,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
-import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -40,9 +40,7 @@ import com.madlauncher.data.AppearanceSettings
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.data.PaletteId
 import com.madlauncher.data.ThemeMode
-import com.madlauncher.ui.settings.SettingsOverlay
 import com.madlauncher.ui.theme.MadLauncherTheme
-import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
@@ -52,19 +50,6 @@ fun ActionBoxOverlay(
     vm: LauncherViewModel = viewModel(),
 ) {
     SideEffect { vm.hostIndependentActionBox() }
-    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { picked ->
-            runCatching {
-                val app = vm.getApplication<android.app.Application>()
-                val name = "font_${System.currentTimeMillis()}.ttf"
-                val out = File(app.filesDir, name)
-                app.contentResolver.openInputStream(picked)?.use { input ->
-                    out.outputStream().use { output -> input.copyTo(output) }
-                }
-                vm.setCustomFont(out.absolutePath)
-            }
-        }
-    }
     val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri?.let { vm.setCustomIcon(it) }
     }
@@ -83,7 +68,7 @@ fun ActionBoxOverlay(
     LaunchedEffect(Unit) {
         vm.openActionBox()
         snapshotFlow { vm.actionBoxOpen }.first { it }
-        snapshotFlow { vm.actionBoxOpen || vm.settingsOpen || vm.setupOpen }.first { !it }
+        snapshotFlow { vm.actionBoxOpen || vm.setupOpen || vm.searchCreator != null }.first { !it }
         onFinished()
     }
 
@@ -110,7 +95,7 @@ fun ActionBoxOverlay(
         val expandedMax = (screenH - actionBottom - statusBarHeight - 88.dp)
             .coerceIn(80.dp, 420.dp)
         val dismiss = remember { MutableInteractionSource() }
-        val blocking = vm.settingsOpen || vm.helpOpen || vm.setupOpen || vm.appMenu != null
+        val blocking = vm.settingsOpen || vm.helpOpen || vm.setupOpen || vm.appMenu != null || vm.searchCreator != null
 
         Box(modifier = Modifier.fillMaxSize().barrelRoll(vm.barrelRollGen)) {
             Box(
@@ -142,15 +127,14 @@ fun ActionBoxOverlay(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (vm.settingsOpen) {
-                SettingsOverlay(
-                    vm = vm,
-                    onPickFont = { fontPicker.launch(arrayOf("font/*", "application/octet-stream")) },
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            }
             if (vm.setupOpen) {
                 SetupPanel(vm)
+            }
+            if (vm.searchCreator != null) {
+                SearchCreatorSheet(
+                    vm = vm,
+                    modifier = Modifier.zIndex(90f),
+                )
             }
             if (vm.appMenu != null && vm.appHold == null) {
                 Popup(
@@ -171,17 +155,20 @@ fun ActionBoxOverlay(
                     )
                 }
             }
+            if (vm.swallowPointer) {
+                SwallowPointerShield(Modifier.zIndex(200f))
+            }
         }
     }
 }
 
-/** Overlay: system light/dark Material — not Nord, not wallpaper. */
+/** Overlay: logo light/dark. Not wallpaper. */
 private fun hostLauncherAppearance(vm: LauncherViewModel): AppearanceSettings {
     val base = vm.displayAppearance
     return base.copy(
         themeMode = ThemeMode.SYSTEM,
         palette = PaletteId.MATERIAL,
-        accentArgb = 0xFF6750A4,
+        accentArgb = com.madlauncher.data.AppearanceSettings.BRAND_ACCENT,
         windowAlpha = 1f,
         drawerAlpha = 1f,
         dockAlpha = 1f,

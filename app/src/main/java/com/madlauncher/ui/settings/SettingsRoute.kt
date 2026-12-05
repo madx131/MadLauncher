@@ -3,6 +3,14 @@ package com.madlauncher.ui.settings
 enum class SettingsRoute {
     HUB,
     THEMES,
+    THEME_PRESETS,
+    THEME_STYLE,
+    THEME_ACTION_BOX,
+    THEME_COLORS,
+    THEME_TRANSPARENCY,
+    THEME_MOTION,
+    THEME_HOME,
+    THEME_DRAWER,
     ICONS,
     GESTURES,
     FONTS,
@@ -12,18 +20,16 @@ enum class SettingsRoute {
     ACTION_BOX_COMMANDS,
     ACTION_BOX_COMMAND_EDIT,
     EXTRAS,
-    EXPERIMENTAL,
     SOCIAL_BROWSER,
     SOCIAL_BROWSER_ABSENT,
-    NOT_WORKING,
     SHARE_APK,
     ABOUT,
     GLANCE,
     MULTI,
+    CHATS,
 }
 
 enum class CommandEditId {
-    HOW_TO,
     AT,
     SOCIAL,
     CALL,
@@ -31,11 +37,13 @@ enum class CommandEditId {
     SEARCH,
     COMMON_APPS,
     SEARCHABLE_APPS,
+    COMPATIBLE_APPS,
     NOTES,
     TRANSLATE,
     NAV,
     STICKY,
     AI,
+    GAMES,
     CONTACT,
     ADD_CONTACT,
     HELP,
@@ -45,4 +53,32 @@ enum class CommandEditId {
     LAUNCHER_SETTINGS,
     ACTION_BOX_SETTINGS,
     CUSTOM,
+    ;
+
+    /** Bang editing, command words, and custom commands. Hidden until Extras → Extra search tools. */
+    val hidesUntilAdvanced: Boolean
+        get() = when (this) {
+            SEARCH,
+            CUSTOM,
+            AT,
+            SOCIAL,
+            CALL,
+            VIDEO,
+            AI,
+            CONTACT,
+            NOTES,
+            TRANSLATE,
+            NAV,
+            STICKY,
+            GAMES,
+            ADD_CONTACT,
+            HELP,
+            UPDATE_APPS,
+            REMINDER,
+            SYSTEM_SETTINGS,
+            LAUNCHER_SETTINGS,
+            ACTION_BOX_SETTINGS,
+            -> true
+            else -> false
+        }
 }

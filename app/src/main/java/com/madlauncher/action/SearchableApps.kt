@@ -26,6 +26,8 @@ data class SearchableAppDef(
     val assistedSearch: Boolean = false,
     /** When the app is not installed, `!alias query` can still open [searchUrl]. */
     val siteSearch: Boolean = true,
+    /** People and groups in this app, not a website search. */
+    val contactSearch: Boolean = false,
     val altSearchUrls: (String) -> List<String> = { emptyList() },
     /** Last param so trailing-lambda catalog entries bind correctly. */
     val searchUrl: (String) -> String,
@@ -45,28 +47,47 @@ data class ResolvedSearchApp(
     val searchComponent: ComponentName? = null,
 )
 
+/** Installed apps that own a bang, and the bang triggers those apps replace. */
+data class BangAppLinks(
+    val apps: List<ResolvedSearchApp>,
+    val triggers: Set<String>,
+)
+
 object SearchableApps {
+    private var cachedKey: String? = null
+    private var cachedResolved: List<ResolvedSearchApp>? = null
+
     val catalog: List<SearchableAppDef> = listOf(
         SearchableAppDef(
             "YouTube", "YouTube",
             listOf("yt", "yout", "youtu", "youtub", "youtube", "tube"),
             0xFFFF0000,
-            listOf(
-                "com.google.android.youtube",
-                "app.morphe.android.youtube",
-                "app.revanced.android.youtube",
-            ),
+            listOf("com.google.android.youtube"),
         ) { q -> "https://www.youtube.com/results?search_query=${enc(q)}" },
         SearchableAppDef(
             "YouTube Music", "YT Music",
             listOf("ytm", "ytmu", "ytmus", "ytmusic", "yt music", "youtubemusic"),
             0xFFFF0000,
-            listOf(
-                "com.google.android.apps.youtube.music",
-                "app.morphe.android.apps.youtube.music",
-                "app.revanced.android.apps.youtube.music",
-            ),
+            listOf("com.google.android.apps.youtube.music"),
         ) { q -> "https://music.youtube.com/search?q=${enc(q)}" },
+        SearchableAppDef(
+            appName = "LibreTube",
+            displayName = "LibreTube",
+            keywords = listOf("lt", "libretube"),
+            color = 0xFFCC1B1B,
+            packages = listOf("com.github.libretube"),
+            siteSearch = false,
+            searchUrl = { q -> "https://www.youtube.com/results?search_query=${enc(q)}" },
+        ),
+        SearchableAppDef(
+            appName = "VLC",
+            displayName = "VLC",
+            keywords = listOf("vlc"),
+            color = 0xFFFF8800,
+            packages = listOf("org.videolan.vlc"),
+            siteSearch = false,
+            searchUrl = { _ -> "" },
+        ),
         SearchableAppDef(
             appName = "NewPipe",
             displayName = "NewPipe",
@@ -92,7 +113,7 @@ object SearchableApps {
             "Spotify", "Spotify",
             listOf("sp", "spot", "spoti", "spotify"),
             0xFF1DB954,
-            listOf("com.spotify.music"),
+            listOf("com.spotify.music", "com.spotify.lite"),
         ) { q -> "spotify:search:${enc(q)}" },
         SearchableAppDef(
             "SoundCloud", "SoundCloud",
@@ -107,7 +128,7 @@ object SearchableApps {
             color = 0xFFFF4500,
             packages = listOf("com.reddit.frontpage"),
             altSearchUrls = { q -> SocialSearch.urls("com.reddit.frontpage", q).drop(1) },
-            searchUrl = { q -> SocialSearch.urls("com.reddit.frontpage", q).first() },
+            searchUrl = { q -> SocialSearch.urls("com.reddit.frontpage", q).firstOrNull().orEmpty() },
         ),
         SearchableAppDef(
             appName = "Twitter",
@@ -116,7 +137,7 @@ object SearchableApps {
             color = 0xFF1DA1F2,
             packages = listOf("com.twitter.android", "com.x.android"),
             altSearchUrls = { q -> SocialSearch.urls("com.twitter.android", q).drop(1) },
-            searchUrl = { q -> SocialSearch.urls("com.twitter.android", q).first() },
+            searchUrl = { q -> SocialSearch.urls("com.twitter.android", q).firstOrNull().orEmpty() },
         ),
         SearchableAppDef(
             appName = "Instagram",
@@ -126,7 +147,7 @@ object SearchableApps {
             packages = listOf("com.instagram.android"),
             assistedSearch = true,
             altSearchUrls = { q -> SocialSearch.urls("com.instagram.android", q).drop(1) },
-            searchUrl = { q -> SocialSearch.urls("com.instagram.android", q).first() },
+            searchUrl = { q -> SocialSearch.urls("com.instagram.android", q).firstOrNull().orEmpty() },
         ),
         SearchableAppDef(
             appName = "Facebook",
@@ -136,17 +157,16 @@ object SearchableApps {
             packages = listOf("com.facebook.katana", "com.facebook.lite"),
             assistedSearch = true,
             altSearchUrls = { q -> SocialSearch.urls("com.facebook.katana", q).drop(1) },
-            searchUrl = { q -> SocialSearch.urls("com.facebook.katana", q).first() },
+            searchUrl = { q -> SocialSearch.urls("com.facebook.katana", q).firstOrNull().orEmpty() },
         ),
         SearchableAppDef(
             appName = "Messenger",
             displayName = "Messenger",
-            keywords = listOf("msg", "messenger", "fbm"),
+            keywords = listOf("fbm", "msgr", "messenger"),
             color = 0xFF0084FF,
-            packages = listOf("com.facebook.orca"),
-            assistedSearch = true,
+            packages = listOf("com.facebook.orca", "com.facebook.mlite"),
             siteSearch = false,
-            searchUrl = { _ -> "" },
+            searchUrl = { _ -> SocialSearch.emptySearch("com.facebook.orca").orEmpty() },
         ),
         SearchableAppDef(
             "Gmail", "Gmail",
@@ -247,22 +267,26 @@ object SearchableApps {
             listOf("li", "linkedin", "linked"),
             0xFF0A66C2,
             listOf("com.linkedin.android"),
-        ) { q -> SocialSearch.urls("com.linkedin.android", q).first() },
+        ) { q -> SocialSearch.urls("com.linkedin.android", q).firstOrNull().orEmpty() },
         SearchableAppDef(
             appName = "TikTok",
             displayName = "TikTok",
             keywords = listOf("tiktok", "tt"),
             color = 0xFF010101,
-            packages = listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill"),
+            packages = listOf(
+                "com.zhiliaoapp.musically",
+                "com.ss.android.ugc.trill",
+                "com.zhiliaoapp.musically.go",
+            ),
             altSearchUrls = { q -> SocialSearch.urls("com.zhiliaoapp.musically", q).drop(1) },
-            searchUrl = { q -> SocialSearch.urls("com.zhiliaoapp.musically", q).first() },
+            searchUrl = { q -> SocialSearch.urls("com.zhiliaoapp.musically", q).firstOrNull().orEmpty() },
         ),
         SearchableAppDef(
             "Threads", "Threads",
             listOf("threads"),
             0xFF000000,
             listOf("com.instagram.barcelona"),
-        ) { q -> SocialSearch.urls("com.instagram.barcelona", q).first() },
+        ) { q -> SocialSearch.urls("com.instagram.barcelona", q).firstOrNull().orEmpty() },
         SearchableAppDef(
             appName = "Snapchat",
             displayName = "Snapchat",
@@ -271,20 +295,20 @@ object SearchableApps {
             packages = listOf("com.snapchat.android"),
             assistedSearch = true,
             altSearchUrls = { q -> SocialSearch.urls("com.snapchat.android", q).drop(1) },
-            searchUrl = { q -> SocialSearch.urls("com.snapchat.android", q).first() },
+            searchUrl = { q -> SocialSearch.urls("com.snapchat.android", q).firstOrNull().orEmpty() },
         ),
         SearchableAppDef(
             "Truth Social", "Truth Social",
             listOf("truth", "truthsocial"),
             0xFFE31C25,
             listOf("com.truthsocial.android.app"),
-        ) { q -> SocialSearch.urls("com.truthsocial.android.app", q).first() },
+        ) { q -> SocialSearch.urls("com.truthsocial.android.app", q).firstOrNull().orEmpty() },
         SearchableAppDef(
             "Bluesky", "Bluesky",
             listOf("bsky", "bluesky"),
             0xFF1185FE,
             listOf("xyz.blueskyweb.app"),
-        ) { q -> SocialSearch.urls("xyz.blueskyweb.app", q).first() },
+        ) { q -> SocialSearch.urls("xyz.blueskyweb.app", q).firstOrNull().orEmpty() },
         SearchableAppDef(
             "Pinterest", "Pinterest",
             listOf("pin", "pinterest"),
@@ -315,63 +339,168 @@ object SearchableApps {
             0xFF171A21,
             listOf("com.valvesoftware.android.steam.community"),
         ) { q -> "https://store.steampowered.com/search/?term=${enc(q)}" },
-    )
-
-    /** Sites that open in the browser when no app is installed. */
-    val webBangs: List<SearchableAppDef> = listOf(
         SearchableAppDef(
-            appName = "Urban Dictionary",
-            displayName = "Urban Dictionary",
-            keywords = listOf("ud", "urban"),
-            color = 0xFFE85D04,
-            packages = emptyList(),
-            searchUrl = { q -> "https://www.urbandictionary.com/define.php?term=${enc(q)}" },
+            appName = "WhatsApp",
+            displayName = "WhatsApp",
+            keywords = listOf("wa", "wapp", "whatsapp"),
+            color = 0xFF25D366,
+            packages = listOf("com.whatsapp", "com.whatsapp.w4b"),
+            contactSearch = true,
+            siteSearch = false,
+            searchUrl = { q ->
+                "https://api.whatsapp.com/send?phone=${q.filter { it.isDigit() }}"
+            },
         ),
         SearchableAppDef(
-            appName = "IMDb",
-            displayName = "IMDb",
-            keywords = listOf("imdb"),
-            color = 0xFFF5C518,
-            packages = emptyList(),
-            searchUrl = { q -> "https://www.imdb.com/find/?q=${enc(q)}" },
+            appName = "Telegram",
+            displayName = "Telegram",
+            keywords = listOf("tg", "telegram"),
+            color = 0xFF2AABEE,
+            packages = listOf(
+                "org.telegram.messenger",
+                "org.telegram.messenger.web",
+            ),
+            contactSearch = true,
+            siteSearch = false,
+            searchUrl = { _ -> "https://t.me" },
         ),
         SearchableAppDef(
-            appName = "Stack Overflow",
-            displayName = "Stack Overflow",
-            keywords = listOf("so", "stackoverflow"),
-            color = 0xFFF48024,
-            packages = emptyList(),
-            searchUrl = { q -> "https://stackoverflow.com/search?q=${enc(q)}" },
+            appName = "Signal",
+            displayName = "Signal",
+            keywords = listOf("signal"),
+            color = 0xFF3A76F0,
+            packages = listOf("org.thoughtcrime.securesms"),
+            contactSearch = true,
+            siteSearch = false,
+            searchUrl = { _ -> "" },
         ),
-    )
+        SearchableAppDef(
+            appName = "Slack",
+            displayName = "Slack",
+            keywords = listOf("slack"),
+            color = 0xFF4A154B,
+            packages = listOf("com.Slack"),
+            contactSearch = true,
+            siteSearch = false,
+            searchUrl = { _ -> "" },
+        ),
+        SearchableAppDef(
+            appName = "Viber",
+            displayName = "Viber",
+            keywords = listOf("viber"),
+            color = 0xFF7360F2,
+            packages = listOf("com.viber.voip"),
+            contactSearch = true,
+            siteSearch = false,
+            searchUrl = { _ -> "" },
+        ),
+    ) + AiAgents.defs()
 
     /** Curated + auto-detected searchable apps that are currently installed. */
-    fun resolveAll(context: Context, apps: List<LaunchableApp>): List<ResolvedSearchApp> {
+    fun resolveAll(
+        context: Context,
+        apps: List<LaunchableApp>,
+        usage: (String) -> Int = { 0 },
+    ): List<ResolvedSearchApp> {
+        val preferred = catalog.joinToString(",") { def ->
+            def.packages
+                .filter { pkg -> apps.any { it.packageName == pkg } }
+                .maxWithOrNull(compareBy<String> { usage(it) }.thenBy { -def.packages.indexOf(it) })
+                .orEmpty()
+        }
+        val key = apps.asSequence().map { it.packageName }.distinct().sorted().joinToString("\n") + "\n" + preferred
+        synchronized(this) {
+            if (cachedKey == key) cachedResolved?.let { return it }
+        }
+        val resolved = resolveUncached(context, apps, usage)
+        synchronized(this) {
+            cachedKey = key
+            cachedResolved = resolved
+        }
+        return resolved
+    }
+
+    private fun resolveUncached(
+        context: Context,
+        apps: List<LaunchableApp>,
+        usage: (String) -> Int,
+    ): List<ResolvedSearchApp> {
         val byPkg = LinkedHashMap<String, ResolvedSearchApp>()
         val launchByPkg = apps.groupBy { it.packageName }.mapValues { (_, list) -> list.first() }
+        val global = globalSearchComponents(context)
 
         catalog.forEach { def ->
-            val installed = apps.firstOrNull { app ->
-                app.packageName in def.packages ||
-                    app.label.equals(def.appName, ignoreCase = true) ||
-                    app.label.equals(def.displayName, ignoreCase = true)
-            } ?: return@forEach
+            val installed = def.packages
+                .mapNotNull { pkg -> launchByPkg[pkg] }
+                .maxWithOrNull(
+                    compareBy<LaunchableApp> { usage(it.packageName) }
+                        .thenBy { -def.packages.indexOf(it.packageName) },
+                )
+                ?: apps.firstOrNull { app ->
+                    !UnofficialApps.isUnofficial(app.packageName) &&
+                        (app.label.equals(def.appName, ignoreCase = true) ||
+                            app.label.equals(def.displayName, ignoreCase = true))
+                }
+                ?: return@forEach
+            if (UnofficialApps.isUnofficial(installed.packageName)) return@forEach
             byPkg[installed.packageName] = ResolvedSearchApp(
-                def,
+                withContactCategory(def, installed),
                 installed,
-                searchComponent = findSearchComponent(context, installed.packageName),
+                searchComponent = global[installed.packageName]
+                    ?: findSearchComponent(context, installed.packageName),
             )
         }
 
-        // Discover SearchableInfo / ACTION_SEARCH apps not already in the curated catalog.
-        discoverSearchCapable(context, launchByPkg).forEach { resolved ->
+        // Global-search activities only. A per-package manifest walk froze cold start.
+        discoverSearchCapable(context, launchByPkg, global).forEach { resolved ->
+            byPkg.putIfAbsent(resolved.app.packageName, withContactCategory(resolved))
+        }
+        browserSearchApps(context, apps, byPkg.keys).forEach { resolved ->
             byPkg.putIfAbsent(resolved.app.packageName, resolved)
+        }
+        // Messaging / calling / contacts categories → people search even without a curated row.
+        launchByPkg.values.forEach { app ->
+            if (UnofficialApps.isUnofficial(app.packageName)) return@forEach
+            if (!ActionApps.needsContactSearch(app.packageName, app.label)) return@forEach
+            val existing = byPkg[app.packageName]
+            if (existing != null) {
+                byPkg[app.packageName] = withContactCategory(existing)
+                return@forEach
+            }
+            byPkg[app.packageName] = ResolvedSearchApp(
+                SearchableAppDef(
+                    appName = app.label,
+                    displayName = app.label,
+                    keywords = deriveKeywords(app.label, app.packageName),
+                    color = 0xFF81A1C1,
+                    packages = listOf(app.packageName),
+                    discovered = true,
+                    contactSearch = true,
+                    assistedSearch = true,
+                    siteSearch = false,
+                    searchUrl = { "" },
+                ),
+                app,
+                searchComponent = global[app.packageName]
+                    ?: findSearchComponent(context, app.packageName),
+            )
         }
 
         return byPkg.values.sortedWith(
             compareBy<ResolvedSearchApp> { it.def.discovered }
                 .thenBy { it.def.displayName.lowercase() },
         )
+    }
+
+    private fun withContactCategory(def: SearchableAppDef, app: LaunchableApp): SearchableAppDef {
+        if (def.contactSearch) return def
+        if (!ActionApps.needsContactSearch(app.packageName, app.label)) return def
+        return def.copy(contactSearch = true, siteSearch = false)
+    }
+
+    private fun withContactCategory(resolved: ResolvedSearchApp): ResolvedSearchApp {
+        val def = withContactCategory(resolved.def, resolved.app)
+        return if (def === resolved.def) resolved else resolved.copy(def = def)
     }
 
     @Deprecated("Use resolveAll", ReplaceWith("resolveAll(context, apps)"))
@@ -445,8 +574,9 @@ object SearchableApps {
     }
 
     /**
-     * `!ud yeet` / `!yt cats` — always the website, even if the app is installed.
+     * `!yt cats` — always the website, even if the app is installed.
      * In-app search is Space on a common app, not `!`.
+     * Website-only shortcuts (no app package) are not part of this list.
      */
     fun parseWebBang(
         query: String,
@@ -474,12 +604,12 @@ object SearchableApps {
         return matched.first to q
     }
 
-    /** Catalog and web-only sites for `!` — always the website, including when the app is installed. */
+    /** Catalog sites for `!` — always the website, including when the app is installed. */
     fun matchingWeb(query: String, @Suppress("UNUSED_PARAMETER") installed: List<ResolvedSearchApp>): List<SearchableAppDef> {
         val trimmed = query.trim()
         if (!trimmed.startsWith("!")) return emptyList()
         val alias = trimmed.removePrefix("!").trim().substringBefore(' ').lowercase()
-        val pool = (catalog + webBangs).filter { def -> def.siteSearch }
+        val pool = catalog.filter { def -> def.siteSearch }
         if (alias.isEmpty()) return pool.take(16)
         return pool.filter { def ->
             def.keywords.any { kw ->
@@ -506,15 +636,10 @@ object SearchableApps {
         return apps.firstOrNull { it.label.lowercase().startsWith(q) && it.label.length > q.length }?.label
     }
 
-    private fun discoverSearchCapable(
-        context: Context,
-        launchByPkg: Map<String, LaunchableApp>,
-    ): List<ResolvedSearchApp> {
-        val pm = context.packageManager
+    private fun globalSearchComponents(context: Context): Map<String, ComponentName> {
         val self = context.packageName
-        val sm = context.getSystemService(SearchManager::class.java) ?: return emptyList()
+        val sm = context.getSystemService(SearchManager::class.java) ?: return emptyMap()
         val found = LinkedHashMap<String, ComponentName>()
-
         runCatching {
             sm.getSearchablesInGlobalSearch().orEmpty().forEach { info ->
                 val cn = info.searchActivity ?: return@forEach
@@ -523,13 +648,18 @@ object SearchableApps {
                 found.putIfAbsent(pkg, cn)
             }
         }
+        return found
+    }
 
-        launchByPkg.keys.forEach { pkg ->
-            if (pkg == self || found.containsKey(pkg)) return@forEach
-            findSearchComponent(context, pkg)?.let { found[pkg] = it }
-        }
-
-        return found.mapNotNull { (pkg, cn) ->
+    private fun discoverSearchCapable(
+        context: Context,
+        launchByPkg: Map<String, LaunchableApp>,
+        global: Map<String, ComponentName>,
+    ): List<ResolvedSearchApp> {
+        val self = context.packageName
+        val sm = context.getSystemService(SearchManager::class.java) ?: return emptyList()
+        return global.mapNotNull { (pkg, cn) ->
+            if (pkg == self || UnofficialApps.isUnofficial(pkg)) return@mapNotNull null
             val app = launchByPkg[pkg] ?: return@mapNotNull null
             if (looksLikeMediaOnly(pkg, app.label)) return@mapNotNull null
             val searchable = runCatching { sm.getSearchableInfo(cn) }.getOrNull()
@@ -624,6 +754,143 @@ object SearchableApps {
         }
         packageName.substringAfterLast('.').takeIf { it.length >= 2 }?.let { addPrefixes(it, 10) }
         return out.toList()
+    }
+
+    /**
+     * Installed apps in the browser category that do not already have a bang.
+     * Search opens a web search in that browser, so Vivaldi and the rest work
+     * from `!` and from the long-press menu.
+     */
+    fun browserSearchApps(
+        context: Context,
+        apps: List<LaunchableApp>,
+        skipPackages: Set<String> = emptySet(),
+    ): List<ResolvedSearchApp> {
+        val browsers = browserPackages(context)
+        if (browsers.isEmpty()) return emptyList()
+        val seen = HashSet<String>()
+        return apps.mapNotNull { app ->
+            if (app.packageName !in browsers || app.packageName in skipPackages) return@mapNotNull null
+            if (!seen.add(app.packageName)) return@mapNotNull null
+            if (app.packageName == "com.madlauncher" || app.packageName == "com.madlauncher.actionbox") return@mapNotNull null
+            ResolvedSearchApp(
+                SearchableAppDef(
+                    appName = app.label,
+                    displayName = app.label,
+                    keywords = deriveKeywords(app.label, app.packageName),
+                    color = 0xFF81A1C1,
+                    packages = listOf(app.packageName),
+                    discovered = true,
+                    siteSearch = false,
+                    searchUrl = { q -> "https://www.google.com/search?q=${enc(q)}" },
+                ),
+                app,
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun browserPackages(context: Context): Set<String> {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER)
+        val found = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.queryIntentActivities(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong()),
+                )
+            } else {
+                pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            }
+        }.getOrDefault(emptyList())
+        return found.mapNotNull { it.activityInfo?.packageName }
+            .filter { it.isNotBlank() && it != "android" && it != context.packageName }
+            .toSet()
+    }
+
+    /**
+     * Walks the bang list only. A bang is replaced by an app when the installed
+     * app's name is that bang's site name, or the site is "Google" plus the app name.
+     */
+    fun bangLinks(apps: List<LaunchableApp>): BangAppLinks {
+        if (apps.isEmpty() || BangCatalog.count == 0) return BangAppLinks(emptyList(), emptySet())
+        val byLabel = LinkedHashMap<String, LaunchableApp>()
+        for (app in apps) {
+            if (app.packageName == "com.madlauncher" || app.packageName == "com.madlauncher.actionbox") continue
+            val label = app.label.trim().lowercase()
+            if (label.length < 2) continue
+            byLabel.putIfAbsent(label, app)
+        }
+        val byPackage = LinkedHashMap<String, LaunchableApp>()
+        for (app in byLabel.values) byPackage.putIfAbsent(app.packageName, app)
+        val triggers = HashSet<String>()
+        val claimed = LinkedHashMap<String, MutableList<BangEntry>>()
+        for (bang in BangCatalog.entries()) {
+            val app = appMatchingBangName(bang.name, byLabel) ?: continue
+            triggers.add(bang.trigger)
+            claimed.getOrPut(app.packageName) { ArrayList() }.add(bang)
+        }
+        val linked = claimed.map { (pkg, bangs) ->
+            val family = expandFamily(bangs)
+            family.forEach { triggers.add(it.trigger) }
+            detectedBangApp(byPackage.getValue(pkg), family)
+        }
+        return BangAppLinks(linked, triggers)
+    }
+
+    fun appForBang(apps: List<LaunchableApp>, entry: BangEntry): ResolvedSearchApp? {
+        val byLabel = LinkedHashMap<String, LaunchableApp>()
+        for (app in apps) {
+            if (app.packageName == "com.madlauncher" || app.packageName == "com.madlauncher.actionbox") continue
+            val label = app.label.trim().lowercase()
+            if (label.length < 2) continue
+            byLabel.putIfAbsent(label, app)
+        }
+        val app = appMatchingBangName(entry.name, byLabel) ?: return null
+        return detectedBangApp(app, listOf(entry))
+    }
+
+    /** Exact site name, or "Google Maps" when the installed app is named Maps. */
+    private fun appMatchingBangName(
+        name: String,
+        byLabel: Map<String, LaunchableApp>,
+    ): LaunchableApp? {
+        val key = name.trim().lowercase()
+        if (key.length < 2) return null
+        byLabel[key]?.let { return it }
+        if (key.startsWith("google ")) {
+            val rest = key.removePrefix("google ").trim()
+            if (rest.length >= 4) return byLabel[rest]
+        }
+        return null
+    }
+
+    /** The installed app stands in for the base bang and every language edition of it. */
+    private fun expandFamily(bangs: List<BangEntry>): List<BangEntry> {
+        val out = LinkedHashMap<String, BangEntry>()
+        for (bang in bangs) {
+            out[bang.trigger] = bang
+            val parent = BangList.familyParent(bang) ?: continue
+            out.putIfAbsent(parent.trigger, parent)
+            for (child in BangList.subBangs(parent)) out.putIfAbsent(child.trigger, child)
+        }
+        return out.values.toList()
+    }
+
+    private fun detectedBangApp(app: LaunchableApp, bangs: List<BangEntry>): ResolvedSearchApp {
+        val primary = bangs.maxBy { it.rank }
+        return ResolvedSearchApp(
+            SearchableAppDef(
+                appName = app.label,
+                displayName = app.label,
+                keywords = bangs.map { it.trigger }.distinct(),
+                color = 0xFF81A1C1,
+                packages = listOf(app.packageName),
+                discovered = true,
+                searchUrl = { query -> BangCatalog.apply(primary, query) },
+            ),
+            app,
+        )
     }
 
     private fun enc(q: String) = Uri.encode(q)

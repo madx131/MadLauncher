@@ -8,24 +8,16 @@ class SettingsBackStackTest {
     @Test
     fun extrasNesting() {
         assertEquals(
-            SettingsRoute.EXPERIMENTAL,
+            SettingsRoute.HUB,
             SettingsBackStack.parent(SettingsRoute.NAV_SHORTCUTS, fromActionBox = false, independentActionBox = false),
         )
         assertEquals(
-            SettingsRoute.EXPERIMENTAL,
+            SettingsRoute.EXTRAS,
             SettingsBackStack.parent(SettingsRoute.SOCIAL_BROWSER, fromActionBox = false, independentActionBox = false),
         )
         assertEquals(
             SettingsRoute.SOCIAL_BROWSER,
             SettingsBackStack.parent(SettingsRoute.SOCIAL_BROWSER_ABSENT, fromActionBox = false, independentActionBox = false),
-        )
-        assertEquals(
-            SettingsRoute.EXTRAS,
-            SettingsBackStack.parent(SettingsRoute.EXPERIMENTAL, fromActionBox = false, independentActionBox = false),
-        )
-        assertEquals(
-            SettingsRoute.EXTRAS,
-            SettingsBackStack.parent(SettingsRoute.NOT_WORKING, fromActionBox = false, independentActionBox = false),
         )
         assertEquals(
             SettingsRoute.HUB,
@@ -34,17 +26,17 @@ class SettingsBackStackTest {
         assertNull(
             SettingsBackStack.parent(SettingsRoute.HUB, fromActionBox = false, independentActionBox = false),
         )
+        assertEquals(
+            SettingsRoute.THEMES,
+            SettingsBackStack.parent(SettingsRoute.ICONS, fromActionBox = false, independentActionBox = false),
+        )
     }
 
     @Test
     fun experimentalBackGoesToExtrasNotHub() {
         assertEquals(
             SettingsRoute.EXTRAS,
-            SettingsBackStack.parent(SettingsRoute.EXPERIMENTAL, fromActionBox = true, independentActionBox = true),
-        )
-        assertEquals(
-            SettingsRoute.EXTRAS,
-            SettingsBackStack.parent(SettingsRoute.NOT_WORKING, fromActionBox = true, independentActionBox = false),
+            SettingsBackStack.parent(SettingsRoute.SOCIAL_BROWSER, fromActionBox = true, independentActionBox = true),
         )
     }
 

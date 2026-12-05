@@ -16,6 +16,21 @@ class LiveRatesTest {
     }
 
     @Test
+    fun cryptoQueryReadsTheCoin() {
+        val request = LiveRates.currencyRequest("1 btc to usd")!!
+        assertEquals("BTC", request.from)
+        assertEquals("USD", request.to)
+    }
+
+    @Test
+    fun spiceReadsACryptoCode() {
+        val request = LiveRates.currencyRequest("100 usd to usdt")!!
+        val body = """ddg_spice_currency({"from":"USD","amount":100.0,"to":[{"quotecurrency":"USDT","mid":100.08}]});"""
+        val hit = LiveRates.parseSpice(request, body)!!
+        assertEquals("100.08 USDT", hit.text)
+    }
+
+    @Test
     fun spiceAmountStaysInTheBox() {
         val request = LiveRates.currencyRequest("100 usd to eur")!!
         val body = """ddg_spice_currency({"from":"USD","amount":100.0,"to":[{"quotecurrency":"EUR","mid":88.89}]});"""

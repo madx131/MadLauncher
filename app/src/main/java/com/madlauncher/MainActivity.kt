@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.view.KeyEvent
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -39,8 +41,13 @@ class MainActivity : ComponentActivity() {
         SystemShadeController.syncWithAppearance(this, appearance)
     }
 
+    private var contentPinned = false
     private var overlayResources: Resources? = null
     private var overlayResourcesConfigHash: Int = 0
+    private val overlayRestore = Runnable {
+        NavShortcutBridge.requestLayout()
+        runCatching { com.madlauncher.systemui.MadNavBarOverlay.sync(this) }
+    }
 
     override fun getResources(): Resources {
         val base = super.getResources()
@@ -102,6 +109,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        window?.decorView?.removeCallbacks(overlayRestore)
         if ((application as? MadApp)?.launcherActivity === this) {
             (application as? MadApp)?.launcherActivity = null
         }
@@ -122,9 +130,8 @@ class MainActivity : ComponentActivity() {
         applySystemBars(appearance)
         SystemShadeController.syncWithAppearance(this, appearance)
         com.madlauncher.data.WallpaperApplier.bindToScreen(this)
-        // Recents "Clear all" orphans a11y overlays; re-attach when home is visible again.
-        NavShortcutBridge.requestLayout()
-        runCatching { com.madlauncher.systemui.MadNavBarOverlay.sync(this) }
+        // Recents "Clear all" orphans a11y overlays; coalesce resume + focus into one restore.
+        scheduleOverlayRestore()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -136,11 +143,13 @@ class MainActivity : ComponentActivity() {
         )
         handleOpen(intent)
         handleNavShortcut(intent)
+        if (handleOverviewDismiss(intent)) return
         if (handlePinExtras(intent, source = "onNewIntent")) {
             return
         }
         // Don't treat panel-open intents as Home — that closes the window we just requested.
         if (!intent.getStringExtra("open").isNullOrBlank()) return
+        if (!intent.getStringExtra("navRun").isNullOrBlank()) return
         if (LauncherCommands.isHomeSuppressed()) return
         (application as? MadApp)?.notifyHomePressed()
     }
@@ -163,8 +172,27 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) {
             applySystemBars(LocalStore(this).appearanceSettings)
             com.madlauncher.data.WallpaperApplier.bindToScreen(this)
-            NavShortcutBridge.requestLayout()
+            scheduleOverlayRestore()
         }
+    }
+
+    /** Debounce Clear-all re-attach so resume + focus do not rebuild overlays twice. */
+    private fun scheduleOverlayRestore() {
+        val decor = window?.decorView ?: return
+        decor.removeCallbacks(overlayRestore)
+        decor.postDelayed(overlayRestore, 48L)
+    }
+
+    /** Temporary device check. Removed after Overview dismiss is confirmed. */
+    private fun handleOverviewDismiss(intent: Intent?): Boolean {
+        val pkg = intent?.getStringExtra("madDismissPkg")?.trim().orEmpty()
+        if (pkg.isEmpty()) return false
+        com.madlauncher.data.RecentTaskDismisser.dismiss(
+            this,
+            pkg,
+            intent?.getStringExtra("madDismissLabel").orEmpty(),
+        )
+        return true
     }
 
     private fun handleOpen(intent: Intent?) {
@@ -252,9 +280,27 @@ class MainActivity : ComponentActivity() {
     private fun applySystemBars(appearance: AppearanceSettings) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        if (Build.VERSION.SDK_INT >= 29) {
-            window.isNavigationBarContrastEnforced = true
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        } else if (Build.VERSION.SDK_INT >= 28) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
         }
+        if (Build.VERSION.SDK_INT >= 28) {
+            window.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+        }
+        if (Build.VERSION.SDK_INT >= 29) {
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+        }
+        clearOemStatusBarDivider()
+        pinContentUnderSystemBars()
         val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         WindowInsetsControllerCompat(window, window.decorView).apply {
@@ -263,6 +309,57 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        }
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+    }
+
+    /** HyperOS draws its own status-bar divider unless this Miui window flag is set. */
+    private fun clearOemStatusBarDivider() {
+        runCatching {
+            val klass = Class.forName("android.view.MiuiWindowManager\$LayoutParams")
+            val flag = klass.getField("EXTRA_FLAG_STATUS_BAR_TRANSPARENT").getInt(null)
+            val method = window.javaClass.methods.firstOrNull {
+                it.name == "setExtraFlags" && it.parameterTypes.size == 2
+            } ?: return@runCatching
+            method.invoke(window, flag, flag)
+        }
+    }
+
+    /** Keep the wallpaper continuous under the clock and drop the 1px decor divider. */
+    private fun pinContentUnderSystemBars() {
+        val content = findViewById<View>(android.R.id.content) ?: return
+        content.setPadding(0, 0, 0, 0)
+        if (!contentPinned) {
+            contentPinned = true
+            content.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+                if (v.paddingLeft != 0 || v.paddingTop != 0 || v.paddingRight != 0 || v.paddingBottom != 0) {
+                    v.setPadding(0, 0, 0, 0)
+                }
+            }
+        }
+        window.decorView.post { stripStatusBarChrome() }
+    }
+
+    private fun stripStatusBarChrome() {
+        val decor = window.decorView as? ViewGroup ?: return
+        decor.findViewById<View>(android.R.id.statusBarBackground)?.apply {
+            background = null
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+        hideHairline(decor, 0)
+    }
+
+    private fun hideHairline(view: View, depth: Int) {
+        if (depth > 8) return
+        if (view.id != android.R.id.content && view.height in 1..3 && view.width > view.height * 8) {
+            view.alpha = 0f
+            view.background = null
+        }
+        if (view is ViewGroup) {
+            for (i in 0 until view.childCount) hideHairline(view.getChildAt(i), depth + 1)
         }
     }
 

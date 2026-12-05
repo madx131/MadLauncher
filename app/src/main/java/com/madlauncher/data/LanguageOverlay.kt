@@ -28,12 +28,14 @@ object LanguageOverlay {
         selectedFile = migrated
         if (migrated.isBlank()) {
             map = emptyMap()
+            LanguageCommandPack.load(context, "")
             revision.intValue++
             return
         }
         installBundledPack(context, migrated)
         val file = File(deviceDir(context), migrated)
         map = parse(file)
+        LanguageCommandPack.load(context, migrated)
         revision.intValue++
     }
 
@@ -64,18 +66,21 @@ object LanguageOverlay {
         return renamed
     }
 
+    /**
+     * The phone language picks the sentences (values-he, values-ru).
+     * Command words still come from the matching bundled pack.
+     */
+    fun followPhone(context: Context) {
+        selectedFile = ""
+        map = emptyMap()
+        val fileName = SystemLanguagePack.fileNameFor(systemLocale()).orEmpty()
+        LanguageCommandPack.load(context, fileName)
+        revision.intValue++
+    }
+
     /** Action Box: follow the phone language using bundled or downloaded Lang packs. */
     fun applySystemLanguage(context: Context) {
-        migrateInstalledPacks(context)
-        val fileName = SystemLanguagePack.fileNameFor(systemLocale()) ?: run {
-            load(context, "")
-            return
-        }
-        if (!installBundledPack(context, fileName) && !File(deviceDir(context), fileName).exists()) {
-            load(context, "")
-            return
-        }
-        load(context, fileName)
+        followPhone(context)
     }
 
     fun systemLocale(): Locale {

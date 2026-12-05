@@ -61,24 +61,32 @@ class AppUsageTracker(
         val newlyInstalled: Boolean,
     )
 
-    fun lastUsedByPackage(apps: List<LaunchableApp>): Map<String, Long> {
+    /**
+     * @param heavy When false (home resume / Clear all), skip multi-day UsageEvents scans.
+     * Those make returning from Overview feel stuck; store + live + task list are enough.
+     */
+    fun lastUsedByPackage(apps: List<LaunchableApp>, heavy: Boolean = true): Map<String, Long> {
         val self = context.packageName
         val local = store.appLaunchStats
             .filterKeys { RecentAppsMerge.isCandidate(it, self) }
             .mapValues { it.value.lastUsed }
         val live = liveSnapshot().filterKeys { RecentAppsMerge.isCandidate(it, self) }
-        val device = queryDeviceRecentMs().filterKeys { RecentAppsMerge.isCandidate(it, self) }
+        val device = if (heavy) {
+            queryDeviceRecentMs().filterKeys { RecentAppsMerge.isCandidate(it, self) }
+        } else {
+            querySystemTaskRecents().filterKeys { RecentAppsMerge.isCandidate(it, self) }
+        }
         noteLiveAll(device)
         return RecentAppsMerge.mergeLastUsed(RecentAppsMerge.mergeLastUsed(local, live), device)
     }
 
-    fun recents(apps: List<LaunchableApp>): List<LaunchableApp> {
+    fun recents(apps: List<LaunchableApp>, heavy: Boolean = true): List<LaunchableApp> {
         val self = context.packageName
         val byPkg = apps.filter { RecentAppsMerge.isCandidate(it.packageName, self) }
             .distinctBy { it.packageName }
             .associateBy { it.packageName }
             .toMutableMap()
-        val lastUsed = lastUsedByPackage(apps)
+        val lastUsed = lastUsedByPackage(apps, heavy = heavy)
         val usageOrder = RecentAppsMerge.orderByLastUsed(lastUsed)
         val taskOrder = querySystemTaskRecents()
             .filterKeys { RecentAppsMerge.isCandidate(it, self) }
@@ -106,12 +114,13 @@ class AppUsageTracker(
     fun drawerRecentRow(
         recentsNewestFirst: List<LaunchableApp>,
         allApps: List<LaunchableApp>,
+        heavy: Boolean = true,
     ): List<DrawerRecentApp> {
         val self = context.packageName
         val pool = (recentsNewestFirst + allApps)
             .filter { RecentAppsMerge.isCandidate(it.packageName, self) }
             .distinctBy { it.packageName }
-        val lastUsed = lastUsedByPackage(pool)
+        val lastUsed = lastUsedByPackage(pool, heavy = heavy)
         val recentPkgs = recentsNewestFirst.map { it.packageName }.toSet()
         val newInstalls = neverOpenedNewInstalls(pool, lastUsed)
             .filter { it.packageName !in recentPkgs }

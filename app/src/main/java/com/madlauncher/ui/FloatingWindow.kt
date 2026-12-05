@@ -48,6 +48,7 @@ import com.madlauncher.ui.theme.LocalMadTheme
 import com.madlauncher.ui.theme.MadSurfaceKind
 import com.madlauncher.ui.theme.madSurface
 import kotlin.math.roundToInt
+import com.madlauncher.ui.theme.lookCorner
 
 data class WindowGeom(
     val x: Float,
@@ -63,6 +64,8 @@ fun FloatingWindow(
     onGeomChange: (WindowGeom) -> Unit,
     onClose: () -> Unit,
     zIndex: Float = 10f,
+    /** First-run permissions uses a set size and does not move or resize. */
+    fixed: Boolean = false,
     titleActions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -77,10 +80,25 @@ fun FloatingWindow(
     val maxH = (screenH * 0.82f).coerceAtLeast(minH)
 
     var latest by remember { mutableStateOf(geom) }
-    latest = geom
+    if (!fixed) latest = geom
+
+    val frame = if (fixed) {
+        val w = with(density) { 360.dp.toPx() }.coerceIn(minW, maxW)
+        val h = with(density) { 520.dp.toPx() }.coerceIn(minH, maxH)
+        val top = with(density) { 64.dp.toPx() }
+        WindowGeom(
+            x = ((screenW - w) / 2f).coerceAtLeast(0f),
+            y = top.coerceAtMost((screenH - h).coerceAtLeast(0f)),
+            w = w,
+            h = h,
+        )
+    } else {
+        latest
+    }
 
     // Portrait → landscape: clamp stored geom so windows fit and coerceIn never inverts.
-    LaunchedEffect(screenW, screenH, maxW, maxH) {
+    LaunchedEffect(screenW, screenH, maxW, maxH, fixed) {
+        if (fixed) return@LaunchedEffect
         val clamped = latest.copy(
             w = latest.w.coerceIn(minW, maxW),
             h = latest.h.coerceIn(minH, maxH),
@@ -105,37 +123,45 @@ fun FloatingWindow(
     Box(
         modifier = Modifier
             .zIndex(zIndex)
-            .offset { IntOffset(latest.x.roundToInt(), latest.y.roundToInt()) }
-            .width(with(density) { latest.w.toDp() })
-            .height(with(density) { latest.h.toDp() })
-            .shadow(20.dp, RoundedCornerShape(16.dp))
-            .madSurface(MadSurfaceKind.Window, RoundedCornerShape(16.dp)),
+            .offset { IntOffset(frame.x.roundToInt(), frame.y.roundToInt()) }
+            .width(with(density) { frame.w.toDp() })
+            .height(with(density) { frame.h.toDp() })
+            .shadow(20.dp, lookCorner())
+            .madSurface(MadSurfaceKind.Window, lookCorner()),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .pointerInput(Unit) {
-                        detectDragGestures { change, drag ->
-                            change.consume()
-                            update { g ->
-                                val nx = (g.x + drag.x).coerceIn(0f, (screenW - g.w).coerceAtLeast(0f))
-                                val ny = (g.y + drag.y).coerceIn(0f, (screenH - 80f - g.h).coerceAtLeast(0f))
-                                g.copy(x = nx, y = ny)
+                    .then(
+                        if (fixed) {
+                            Modifier
+                        } else {
+                            Modifier.pointerInput(Unit) {
+                                detectDragGestures { change, drag ->
+                                    change.consume()
+                                    update { g ->
+                                        val nx = (g.x + drag.x).coerceIn(0f, (screenW - g.w).coerceAtLeast(0f))
+                                        val ny = (g.y + drag.y).coerceIn(0f, (screenH - 80f - g.h).coerceAtLeast(0f))
+                                        g.copy(x = nx, y = ny)
+                                    }
+                                }
                             }
-                        }
-                    }
+                        },
+                    )
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(32.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(theme.colors.border.copy(alpha = 0.7f)),
-                )
-                Spacer(Modifier.width(10.dp))
+                if (!fixed) {
+                    Box(
+                        modifier = Modifier
+                            .width(32.dp)
+                            .height(4.dp)
+                            .clip(lookCorner())
+                            .background(theme.colors.border.copy(alpha = 0.7f)),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                }
                 Text(
                     title,
                     color = theme.colors.fg,
@@ -157,50 +183,52 @@ fun FloatingWindow(
                 content = content,
             )
         }
-        Box(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .fillMaxHeight()
-                .width(10.dp)
-                .padding(top = 40.dp, bottom = 18.dp)
-                .background(theme.colors.border.copy(alpha = 0.22f))
-                .pointerInput(Unit) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        update { g -> g.copy(w = (g.w + drag.x).coerceIn(minW, maxW)) }
-                    }
-                },
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(10.dp)
-                .padding(start = 18.dp, end = 18.dp)
-                .background(theme.colors.border.copy(alpha = 0.22f))
-                .pointerInput(Unit) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        update { g -> g.copy(h = (g.h + drag.y).coerceIn(minH, maxH)) }
-                    }
-                },
-        )
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(22.dp)
-                .background(theme.colors.primary.copy(alpha = 0.35f), RoundedCornerShape(topStart = 8.dp))
-                .pointerInput(Unit) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        update { g ->
-                            g.copy(
-                                w = (g.w + drag.x).coerceIn(minW, maxW),
-                                h = (g.h + drag.y).coerceIn(minH, maxH),
-                            )
+        if (!fixed) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(10.dp)
+                    .padding(top = 40.dp, bottom = 18.dp)
+                    .background(theme.colors.border.copy(alpha = 0.22f))
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            update { g -> g.copy(w = (g.w + drag.x).coerceIn(minW, maxW)) }
                         }
-                    }
-                },
-        )
+                    },
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .padding(start = 18.dp, end = 18.dp)
+                    .background(theme.colors.border.copy(alpha = 0.22f))
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            update { g -> g.copy(h = (g.h + drag.y).coerceIn(minH, maxH)) }
+                        }
+                    },
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(22.dp)
+                    .background(theme.colors.primary.copy(alpha = 0.35f), RoundedCornerShape(topStart = 8.dp))
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, drag ->
+                            change.consume()
+                            update { g ->
+                                g.copy(
+                                    w = (g.w + drag.x).coerceIn(minW, maxW),
+                                    h = (g.h + drag.y).coerceIn(minH, maxH),
+                                )
+                            }
+                        }
+                    },
+            )
+        }
     }
 }

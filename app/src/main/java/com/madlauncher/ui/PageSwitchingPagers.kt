@@ -140,7 +140,7 @@ private fun Modifier.stackPageLayer(
             scaleX = 1f
             scaleY = 1f
             alpha = 1f
-            shadowElevation = 10f
+            shadowElevation = 0f
         }
         // Neighbor cards peeking behind when idle.
         settled && abs >= 0.98f -> {
@@ -168,6 +168,69 @@ private fun Modifier.stackPageLayer(
                 pivotFractionY = 0.5f,
             )
         }
+    }
+}
+
+/**
+ * The page hinges at the top and drops away. The next page stays flat underneath.
+ */
+@Composable
+fun FallPagerPage(
+    pageIndex: Int,
+    pagerState: PagerState,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val pageOffset = pagerState.pageOffsetFor(pageIndex)
+    val current = pagerState.currentPage
+    val density = LocalDensity.current.density
+    val falling = pageIndex == current && abs(pageOffset) > 0.001f
+    val under = (pageIndex == current + 1 && pageOffset < -0.001f) ||
+        (pageIndex == current - 1 && pageOffset > 0.001f)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clipToBounds()
+            .zIndex(
+                when {
+                    falling -> 3f
+                    under || pageIndex == current -> 1f
+                    else -> 0f
+                },
+            )
+            .fallPageLayer(pageIndex, current, pageOffset, density),
+    ) {
+        content()
+    }
+}
+
+private fun Modifier.fallPageLayer(
+    pageIndex: Int,
+    currentPage: Int,
+    pageOffset: Float,
+    density: Float,
+): Modifier = graphicsLayer {
+    translationX = overlapTranslationX(pageOffset, size.width)
+    clip = true
+    cameraDistance = 12f * density
+    val distance = abs(pageOffset)
+    when {
+        pageIndex == currentPage && distance > 0.001f && distance < 1.05f -> {
+            val progress = distance.coerceIn(0f, 1f)
+            transformOrigin = TransformOrigin(0.5f, 0f)
+            rotationX = 72f * progress
+            translationY = size.height * 0.92f * progress
+            alpha = (1f - progress * 0.92f).coerceIn(0f, 1f)
+            val scale = 1f - progress * 0.06f
+            scaleX = scale
+            scaleY = scale
+        }
+        (pageIndex == currentPage + 1 && pageOffset < 0f) ||
+            (pageIndex == currentPage - 1 && pageOffset > 0f) ||
+            (pageIndex == currentPage && distance < 0.001f) -> {
+            alpha = 1f
+        }
+        else -> alpha = 0f
     }
 }
 

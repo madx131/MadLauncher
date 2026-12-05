@@ -3,11 +3,41 @@ package com.madlauncher.data
 data class FolderApp(
     val packageName: String,
     val activityName: String,
+    val title: String = "",
+    val intentUri: String = "",
+    val iconPath: String = "",
+    /** `app` or `shortcut`. Shortcuts keep their launch data inside the folder. */
+    val kind: String = "app",
+    /** Stable id for a shortcut member. Apps use package/activity. */
+    val memberId: String = "",
 ) {
-    val id: String get() = "$packageName/$activityName"
+    val isShortcut: Boolean get() = kind == "shortcut"
+    val id: String get() = memberId.ifBlank { "$packageName/$activityName" }
+
+    fun toHomeItem(id: String, col: Int, row: Int) = HomeItem(
+        id = id,
+        kind = if (isShortcut) "shortcut" else "app",
+        packageName = packageName,
+        activityName = activityName,
+        title = title,
+        intentUri = intentUri,
+        iconPath = iconPath,
+        col = col,
+        row = row,
+    )
 
     companion object {
         fun from(app: LaunchableApp) = FolderApp(app.packageName, app.activityName)
+
+        fun fromItem(item: HomeItem) = FolderApp(
+            packageName = item.packageName,
+            activityName = item.activityName,
+            title = item.title,
+            intentUri = item.intentUri,
+            iconPath = item.iconPath,
+            kind = if (item.isShortcut) "shortcut" else "app",
+            memberId = if (item.isShortcut) item.id else "",
+        )
     }
 }
 

@@ -24,20 +24,9 @@ data class PlatformProfile(
     companion object {
         fun baseline(family: OemFamily): Map<PlatformFeature, FeatureStatus> {
             val actionBox = mapOf(
-                PlatformFeature.ACTIONBOX_RECIPIENT_HISTORY to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_WHATSAPP_CALL to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_PHONE_CALL to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_OTT_CALL to FeatureStatus.UNAVAILABLE,
-                PlatformFeature.ACTIONBOX_SOCIAL_POST to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_META_SOCIAL to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_MESSAGING to FeatureStatus.WORKING,
-                PlatformFeature.ACTIONBOX_CONTACT_LOOKUP to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_AI to FeatureStatus.DEGRADED,
-                PlatformFeature.ACTIONBOX_TRANSLATE to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_NOTES to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_NAV to FeatureStatus.UNKNOWN,
-                PlatformFeature.ACTIONBOX_SOCIAL_DM to FeatureStatus.UNAVAILABLE,
-                PlatformFeature.ACTIONBOX_TRUTH_POST to FeatureStatus.UNAVAILABLE,
+                PlatformFeature.SHORTCUT_MESSAGE to FeatureStatus.UNKNOWN,
+                PlatformFeature.SHORTCUT_PHONE_CALL to FeatureStatus.UNKNOWN,
+                PlatformFeature.SHORTCUT_OTHER_CALL to FeatureStatus.UNAVAILABLE,
             )
             return when (family) {
                 OemFamily.STOCK, OemFamily.SAMSUNG, OemFamily.ONEPLUS -> mapOf(

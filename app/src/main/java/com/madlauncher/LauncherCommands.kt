@@ -3,13 +3,27 @@ package com.madlauncher
 import android.os.SystemClock
 import kotlinx.coroutines.flow.MutableStateFlow
 
+data class NavRun(
+    val nonce: Long,
+    val action: String,
+    val packageName: String,
+    val intentUri: String,
+    val title: String,
+)
+
 object LauncherCommands {
     val pendingOpen = MutableStateFlow<String?>(null)
+    val pendingNav = MutableStateFlow<NavRun?>(null)
     /** Monotonic pulse so repeated Home presses always reach the UI. */
     val homePulse = MutableStateFlow(0L)
 
     @Volatile
     private var suppressHomeUntilMs = 0L
+
+    fun requestNav(action: String, packageName: String, intentUri: String, title: String) {
+        suppressHomeBriefly()
+        pendingNav.value = NavRun(System.nanoTime(), action, packageName, intentUri, title)
+    }
 
     fun request(panel: String) {
         // Opening a nav-shortcut panel: ignore a brief HOME race from REORDER_TO_FRONT /

@@ -1,12 +1,16 @@
 package com.madlauncher.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -39,6 +43,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +62,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -64,11 +71,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madlauncher.R
+import com.madlauncher.data.DrawerLayoutId
 import com.madlauncher.data.DrawerSortId
 import com.madlauncher.data.LaunchableApp
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.surfaceOutline
 import kotlinx.coroutines.launch
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun AppDrawer(
@@ -110,6 +120,12 @@ fun AppDrawer(
                     index += 1 + section.size
                 }
             }
+        }
+    }
+    val scrolledLetter by remember(letters, gridLetterIndex) {
+        derivedStateOf {
+            val first = gridState.firstVisibleItemIndex
+            letters.lastOrNull { (gridLetterIndex[it] ?: Int.MAX_VALUE) <= first }
         }
     }
     val scope = rememberCoroutineScope()
@@ -161,8 +177,13 @@ fun AppDrawer(
                     // Fade only — translating this sheet breaks localToWindow and the drag ghost.
                     alpha = if (pinning) 0f else 1f
                 }
-                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .clip(vm.displayAppearance.surfaceOutline(vm.displayAppearance.drawerShape, 24.dp))
                 .background(c.card.copy(alpha = if (pinning) 0f else theme.drawerAlpha))
+                .border(
+                    1.dp,
+                    c.fg.copy(alpha = 0.35f),
+                    vm.displayAppearance.surfaceOutline(vm.displayAppearance.drawerShape, 24.dp),
+                )
                 .clickable(enabled = false) {}
                 .padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
         ) {
@@ -178,7 +199,7 @@ fun AppDrawer(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(lookCorner())
                             .clickable { sortMenuOpen = true }
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                     ) {
@@ -224,7 +245,7 @@ fun AppDrawer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(lookCorner())
                     .background(c.bg.copy(alpha = theme.drawerAlpha))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -259,9 +280,16 @@ fun AppDrawer(
                     }
                 }
                 else -> {
+                    val drawerLayout = vm.displayAppearance.drawerLayout
+                    val listLayout = drawerLayout == DrawerLayoutId.LIST
                     Row(modifier = Modifier.fillMaxSize()) {
                         LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = iconGridMinCell(iconSize)),
+                            columns = when (drawerLayout) {
+                                DrawerLayoutId.LIST -> GridCells.Fixed(1)
+                                DrawerLayoutId.GRID_4 -> GridCells.Fixed(4)
+                                DrawerLayoutId.GRID_5 -> GridCells.Fixed(5)
+                                DrawerLayoutId.GRID_6 -> GridCells.Fixed(6)
+                            },
                             state = gridState,
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(bottom = 24.dp, end = 4.dp),
@@ -278,7 +306,7 @@ fun AppDrawer(
                             }
                             if (sort == DrawerSortId.MOST_USED) {
                                 items(sorted, key = { it.id }) { app ->
-                                    AppGridCell(vm = vm, app = app, iconSize = iconSize, fg = c.fg)
+                                    AppGridCell(vm = vm, app = app, iconSize = iconSize, fg = c.fg, list = listLayout)
                                 }
                             } else {
                                 grouped.forEach { (letter, section) ->
@@ -297,7 +325,7 @@ fun AppDrawer(
                                         )
                                     }
                                     items(section, key = { it.id }) { app ->
-                                        AppGridCell(vm = vm, app = app, iconSize = iconSize, fg = c.fg)
+                                        AppGridCell(vm = vm, app = app, iconSize = iconSize, fg = c.fg, list = listLayout)
                                     }
                                 }
                             }
@@ -306,9 +334,10 @@ fun AppDrawer(
                             letters = letters,
                             onLetter = ::jumpTo,
                             primary = c.primary,
+                            active = scrolledLetter,
                             modifier = Modifier
                                 .fillMaxHeight()
-                                .width(22.dp)
+                                .width(28.dp)
                                 .padding(vertical = 4.dp),
                         )
                     }
@@ -324,37 +353,90 @@ internal fun LetterBar(
     onLetter: (Char) -> Unit,
     primary: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
+    active: Char? = null,
 ) {
     if (letters.isEmpty()) return
-    Box(
-        modifier = modifier.pointerInput(letters) {
-            fun letterAt(y: Float): Char {
-                val h = size.height.coerceAtLeast(1)
-                val i = (y / h * letters.size).toInt().coerceIn(0, letters.lastIndex)
-                return letters[i]
-            }
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                onLetter(letterAt(down.position.y))
-                drag(down.id) { change ->
-                    onLetter(letterAt(change.position.y))
-                    change.consume()
+    var dragging by remember { mutableStateOf<Char?>(null) }
+    val shown = dragging ?: active
+    BoxWithConstraints(modifier) {
+        val minSlot = 18.dp
+        val count = letters.size.coerceAtLeast(1)
+        val even = maxHeight / count
+        val slot = if (even >= minSlot) even else minSlot
+        val scrollable = even < minSlot
+        val scroll = rememberScrollState()
+        val slotPx = with(LocalDensity.current) { slot.toPx() }
+        LaunchedEffect(active, letters, dragging, scrollable) {
+            if (!scrollable || dragging != null) return@LaunchedEffect
+            val index = letters.indexOf(active ?: return@LaunchedEffect)
+            if (index < 0) return@LaunchedEffect
+            val target = (index * slotPx - (scroll.viewportSize - slotPx) / 2f).toInt().coerceAtLeast(0)
+            scroll.animateScrollTo(target)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(letters, slotPx, scrollable) {
+                    fun letterAt(y: Float): Char {
+                        val contentY = if (scrollable) scroll.value + y else y
+                        val i = (contentY / slotPx).toInt().coerceIn(0, letters.lastIndex)
+                        return letters[i]
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        val first = letterAt(down.position.y)
+                        dragging = first
+                        onLetter(first)
+                        drag(down.id) { change ->
+                            val letter = letterAt(change.position.y)
+                            if (letter != dragging) {
+                                dragging = letter
+                                onLetter(letter)
+                            }
+                            change.consume()
+                        }
+                        dragging = null
+                    }
+                },
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (scrollable) Modifier.verticalScroll(scroll, enabled = false) else Modifier),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                letters.forEach { letter ->
+                    val on = letter == shown
+                    Box(
+                        modifier = Modifier
+                            .height(slot)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            letter.toString(),
+                            color = if (on) primary else primary.copy(alpha = 0.72f),
+                            fontSize = 13.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
-        },
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceEvenly,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            letters.forEach { letter ->
+            dragging?.let { bubble ->
+                val index = letters.indexOf(bubble).coerceAtLeast(0)
+                val y = with(LocalDensity.current) { (index * slotPx - if (scrollable) scroll.value else 0).toDp() }
                 Text(
-                    letter.toString(),
+                    bubble.toString(),
                     color = primary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { onLetter(letter) },
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = y.coerceAtLeast(0.dp))
+                        .graphicsLayer { translationX = -40.dp.toPx() },
                 )
             }
         }
@@ -399,13 +481,23 @@ private fun DrawerRecentRow(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             vm.drawerRecent.forEach { item ->
+                var coords by remember(item.app.id) { mutableStateOf<LayoutCoordinates?>(null) }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .width(cellW)
                         .keepUpright()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { vm.launchApp(item.app) }
+                        .clip(lookCorner())
+                        .appLongPress(
+                            key = "recent/${item.app.id}",
+                            coordinates = coords,
+                            onPositioned = { coords = it },
+                            onTap = { vm.launchApp(item.app) },
+                            onMenu = { vm.showIconMenu(item.app, "drawer") },
+                            onHoldStart = { vm.beginAppHold(item.app, "drawer") },
+                            onMove = { x, y, moved -> vm.updateHoldPointer(x, y, moved) },
+                            onHoldEnd = { vm.endAppHold() },
+                        )
                         .padding(vertical = 4.dp),
                 ) {
                     Box(contentAlignment = Alignment.TopEnd) {
@@ -417,7 +509,7 @@ private fun DrawerRecentRow(
                                 fontSize = 8.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
+                                    .clip(lookCorner())
                                     .background(LocalMadTheme.current.colors.card)
                                     .padding(horizontal = 4.dp, vertical = 1.dp),
                             )
@@ -450,17 +542,50 @@ private fun AppGridCell(
     app: LaunchableApp,
     iconSize: androidx.compose.ui.unit.Dp,
     fg: androidx.compose.ui.graphics.Color,
+    list: Boolean = false,
 ) {
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    if (list) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(lookCorner())
+                .appLongPress(
+                    key = "list/${app.id}",
+                    coordinates = coords,
+                    onPositioned = { coords = it },
+                    onTap = { vm.launchApp(app) },
+                    onMenu = { vm.showIconMenu(app, "drawer") },
+                    onHoldStart = { vm.beginAppHold(app, "drawer") },
+                    onMove = { x, y, moved -> vm.updateHoldPointer(x, y, moved) },
+                    onHoldEnd = { vm.endAppHold() },
+                )
+                .padding(vertical = 6.dp, horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DesktopIcon(vm, app, iconSize, rotateUpright = false)
+            Spacer(modifier = Modifier.size(12.dp))
+            Text(
+                app.label,
+                color = fg,
+                fontSize = iconLabelSize(vm.displayAppearance.iconLabelSizeSp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        return
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .appLongPress(
                 key = "grid/${app.id}",
                 coordinates = coords,
                 onPositioned = { coords = it },
                 onTap = { vm.launchApp(app) },
+                onMenu = { vm.showIconMenu(app, "drawer") },
                 onHoldStart = { vm.beginAppHold(app, "drawer") },
                 onMove = { x, y, moved -> vm.updateHoldPointer(x, y, moved) },
                 onHoldEnd = { vm.endAppHold() },

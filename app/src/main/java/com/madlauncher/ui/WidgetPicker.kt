@@ -59,6 +59,7 @@ import com.madlauncher.ui.theme.LocalMadTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.madlauncher.ui.theme.lookCorner
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -137,7 +138,7 @@ fun HomeWidgetPicker(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(lookCorner())
                     .background(c.bg)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -251,7 +252,7 @@ private fun WidgetOfferRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(lookCorner())
             .background(c.bg)
             .clickable(onClick = onClick)
             .padding(10.dp),
@@ -261,9 +262,9 @@ private fun WidgetOfferRow(
         Box(
             modifier = Modifier
                 .size(72.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(lookCorner())
                 .background(c.card)
-                .border(1.dp, c.border.copy(alpha = 0.5f), RoundedCornerShape(12.dp)),
+                .border(1.dp, c.border.copy(alpha = 0.5f), lookCorner()),
             contentAlignment = Alignment.Center,
         ) {
             val bmp = preview

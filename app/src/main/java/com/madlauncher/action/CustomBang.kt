@@ -30,6 +30,7 @@ data class CustomBang(
             val q = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())
             val t = template.trim()
             if (t.contains("{{{s}}}")) return t.replace("{{{s}}}", q)
+            if (t.contains("{query}")) return t.replace("{query}", q)
             if (t.contains("{q}")) return t.replace("{q}", q)
             if (t.contains("%s")) return t.replace("%s", q)
             if (t.endsWith("=")) return t + q

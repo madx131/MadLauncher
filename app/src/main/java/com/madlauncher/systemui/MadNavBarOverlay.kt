@@ -10,9 +10,8 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.ImageButton
-import com.madlauncher.MadApp
-import com.madlauncher.data.NavShortcutKind
 import com.madlauncher.data.NavShortcutMode
+import com.madlauncher.data.NavShortcutPlacement
 import com.madlauncher.data.NavShortcutPlacements
 import com.madlauncher.platform.MadOsRuntime
 
@@ -106,8 +105,8 @@ object MadNavBarOverlay {
         frame.addView(right, FrameLayout.LayoutParams(dp(context, 56), dp(context, 48)).apply {
             gravity = Gravity.END or Gravity.CENTER_VERTICAL
         })
-        left.setOnClickListener { open(NavShortcutKind.NOTIFICATIONS) }
-        right.setOnClickListener { open(NavShortcutKind.QUICK_SETTINGS) }
+        left.setOnClickListener { openSeat(NavShortcutPlacement.NAV_LEFT) }
+        right.setOnClickListener { openSeat(NavShortcutPlacement.NAV_RIGHT) }
         return try {
             wm.addView(frame, lp)
             root = frame
@@ -124,24 +123,22 @@ object MadNavBarOverlay {
     }
 
     private fun layoutForSlots(context: Context) {
-        val experimental = com.madlauncher.NavShortcutBridge.settings.experimentalMadWindows
         val slots = NavShortcutPlacements.navSlots(com.madlauncher.NavShortcutBridge.settings.navShortcutSlots)
-            .filter { experimental || it.kind != NavShortcutKind.SYSTEM_APPS }
-        val leftKind = slots.firstOrNull { it.placement == com.madlauncher.data.NavShortcutPlacement.NAV_LEFT }?.kind
-        val rightKind = slots.firstOrNull { it.placement == com.madlauncher.data.NavShortcutPlacement.NAV_RIGHT }?.kind
-        leftBtn?.visibility = if (leftKind != null) View.VISIBLE else View.GONE
-        rightBtn?.visibility = if (rightKind != null) View.VISIBLE else View.GONE
-        leftBtn?.setOnClickListener { leftKind?.let { open(it) } }
-        rightBtn?.setOnClickListener { rightKind?.let { open(it) } }
+        val left = slots.firstOrNull { it.placement == NavShortcutPlacement.NAV_LEFT }
+        val right = slots.firstOrNull { it.placement == NavShortcutPlacement.NAV_RIGHT }
+        leftBtn?.visibility = if (left != null) View.VISIBLE else View.GONE
+        rightBtn?.visibility = if (right != null) View.VISIBLE else View.GONE
+        left?.let { slot -> leftBtn?.let { NavButtonChrome.apply(it, slot) } }
+        right?.let { slot -> rightBtn?.let { NavButtonChrome.apply(it, slot) } }
+        leftBtn?.setOnClickListener { openSeat(NavShortcutPlacement.NAV_LEFT) }
+        rightBtn?.setOnClickListener { openSeat(NavShortcutPlacement.NAV_RIGHT) }
     }
 
-    private fun open(kind: NavShortcutKind) {
+    private fun openSeat(placement: NavShortcutPlacement) {
         val ctx = root?.context ?: return
-        if (!com.madlauncher.NavShortcutBridge.settings.experimentalMadWindows) {
-            com.madlauncher.notif.SystemShadeController.openStockForKind(ctx, kind)
-            return
-        }
-        MadApp.instance.openLauncherPanel(MadOsRuntime.panelForKind(kind))
+        val slot = NavShortcutPlacements.navSlots(com.madlauncher.NavShortcutBridge.settings.navShortcutSlots)
+            .firstOrNull { it.placement == placement } ?: return
+        NavShortcutActions.launch(ctx, slot)
     }
 
     @Suppress("DEPRECATION")

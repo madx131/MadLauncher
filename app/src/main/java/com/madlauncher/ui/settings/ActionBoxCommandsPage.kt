@@ -36,9 +36,10 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import com.madlauncher.ui.theme.MadSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -53,6 +54,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -74,10 +76,19 @@ import androidx.compose.ui.zIndex
 import com.madlauncher.R
 import com.madlauncher.data.ActionBoxButtonsId
 import com.madlauncher.data.ActionBoxFontId
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import com.madlauncher.action.BangEntry
+import com.madlauncher.action.BangList
+import com.madlauncher.action.BangMark
 import com.madlauncher.action.AppFuzzy
 import com.madlauncher.action.ActionAppKind
 import com.madlauncher.action.AliasTarget
 import com.madlauncher.action.CommandAliases
+import com.madlauncher.action.CompatibleApps
 import com.madlauncher.action.CommonAppShortcuts
 import com.madlauncher.action.InstalledActionApp
 import com.madlauncher.action.SpaceAddon
@@ -92,9 +103,9 @@ import com.madlauncher.data.LaunchableApp
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.action.OfflinePack
 import com.madlauncher.data.WebSearchEngine
-import com.madlauncher.ui.ActionBoxHowToPage
 import com.madlauncher.ui.AppIcon
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 import kotlin.math.roundToInt
 
 private data class CommandDrag(
@@ -109,9 +120,6 @@ fun ActionBoxCommandsPage(vm: LauncherViewModel) {
     @Suppress("UNUSED_VARIABLE")
     val observed = vm.actionBoxCommandsRev to vm.apps
     val c = LocalMadTheme.current.colors
-    LaunchedEffect(vm.apps, vm.loadingApps) {
-        vm.noteAbsOpened()
-    }
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
@@ -122,207 +130,38 @@ fun ActionBoxCommandsPage(vm: LauncherViewModel) {
         Text(stringResource(R.string.action_box_pill_preview), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         ActionBoxPillPreview(vm)
         Text(stringResource(R.string.action_box_pill_preview_hint), color = c.muted, fontSize = 12.sp)
-        Column(
+        SliderScrollColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
         ActionBoxSearchSettings(vm)
         Text(
-            stringResource(R.string.action_box_keys_legend),
-            color = c.fg,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
-        )
-        Text(
             stringResource(R.string.action_box_commands_intro),
             color = c.muted,
             fontSize = 12.sp,
-            modifier = Modifier.padding(bottom = 4.dp),
+            modifier = Modifier.padding(top = 10.dp, bottom = 4.dp),
         )
-        CommandIndexRow(
-            stringResource(R.string.action_box_howto_title),
-            stringResource(R.string.action_box_howto_row_sub),
-            token = "?",
+        if (vm.appearanceSettings.showAdvanced &&
+            vm.appearanceSettings.webSearchEngine == com.madlauncher.data.WebSearchEngine.DUCKDUCKGO
         ) {
-            vm.openCommandEdit(CommandEditId.HOW_TO)
-        }
-        AbsSectionLabel(stringResource(R.string.action_box_abs_section_apps))
-        CommandIndexRow(
-            stringResource(R.string.action_box_your_commands),
-            stringResource(R.string.action_box_your_commands_hint),
-            token = "+",
-        ) {
-            vm.openCommandEdit(CommandEditId.CUSTOM)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_common_apps),
-            stringResource(R.string.action_box_command_common_apps_sub),
-            token = "x",
-        ) {
-            vm.openCommandEdit(CommandEditId.COMMON_APPS)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_searchable_apps),
-            stringResource(R.string.action_box_command_searchable_apps_sub),
-            token = "yt",
-        ) {
-            vm.openCommandEdit(CommandEditId.SEARCHABLE_APPS)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_search),
-            stringResource(R.string.action_box_command_search_sub),
-            token = "!",
-        ) {
-            vm.openCommandEdit(CommandEditId.SEARCH)
-        }
-        AbsSectionLabel(stringResource(R.string.action_box_abs_section_do))
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_message),
-            stringResource(R.string.action_box_command_at_sub),
-            token = "msg",
-        ) {
-            vm.openCommandEdit(CommandEditId.AT)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_social),
-            stringResource(R.string.action_box_command_social_sub),
-            token = "post",
-        ) {
-            vm.openCommandEdit(CommandEditId.SOCIAL)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_call),
-            stringResource(R.string.action_box_command_call_sub),
-            token = "call",
-        ) {
-            vm.openCommandEdit(CommandEditId.CALL)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_video),
-            stringResource(R.string.action_box_command_video_sub),
-            token = "video",
-        ) {
-            vm.openCommandEdit(CommandEditId.VIDEO)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_go),
-            stringResource(R.string.action_box_command_go_sub),
-            token = "go",
-        ) {
-            vm.openCommandEdit(CommandEditId.NAV)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_notes),
-            stringResource(R.string.action_box_command_notes_sub),
-            token = "note",
-        ) {
-            vm.openCommandEdit(CommandEditId.NOTES)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_translate),
-            stringResource(R.string.action_box_command_translate_sub),
-            token = "trans",
-        ) {
-            vm.openCommandEdit(CommandEditId.TRANSLATE)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_ai),
-            stringResource(R.string.action_box_command_ai_sub),
-            token = "ai",
-        ) {
-            vm.openCommandEdit(CommandEditId.AI)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_contact),
-            stringResource(R.string.action_box_command_contact_sub),
-            token = "&",
-        ) {
-            vm.openCommandEdit(CommandEditId.CONTACT)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_add_contact),
-            stringResource(R.string.action_box_command_add_contact_sub),
-            token = "add",
-        ) {
-            vm.openCommandEdit(CommandEditId.ADD_CONTACT)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_reminder),
-            stringResource(R.string.action_box_command_reminder_sub),
-            token = "remind",
-        ) {
-            vm.openCommandEdit(CommandEditId.REMINDER)
-        }
-        if (!vm.independentActionBox) {
             CommandIndexRow(
-                stringResource(R.string.action_box_kind_sticky),
-                stringResource(R.string.action_box_command_words_only_sub),
-                token = "sticky",
+                stringResource(R.string.action_box_kind_search),
+                stringResource(R.string.action_box_command_search_sub),
+                icon = Icons.Outlined.TravelExplore,
             ) {
-                vm.openCommandEdit(CommandEditId.STICKY)
-            }
-        }
-        AbsSectionLabel(stringResource(R.string.action_box_abs_section_mad))
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_help),
-            stringResource(R.string.action_box_command_help_sub),
-            token = "help",
-        ) {
-            vm.openCommandEdit(CommandEditId.HELP)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_update),
-            stringResource(R.string.action_box_command_update_sub),
-            token = "update",
-        ) {
-            vm.openCommandEdit(CommandEditId.UPDATE_APPS)
-        }
-        if (!vm.independentActionBox) {
-            CommandIndexRow(
-                stringResource(R.string.action_box_kind_launcher_settings),
-                stringResource(R.string.action_box_command_launcher_settings_sub),
-                token = "ls",
-            ) {
-                vm.openCommandEdit(CommandEditId.LAUNCHER_SETTINGS)
-            }
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_abs),
-            stringResource(R.string.action_box_command_abs_sub),
-            token = "abs",
-        ) {
-            vm.openCommandEdit(CommandEditId.ACTION_BOX_SETTINGS)
-        }
-        CommandIndexRow(
-            stringResource(R.string.action_box_kind_system_settings),
-            stringResource(R.string.action_box_command_system_settings_sub),
-            token = "ss",
-        ) {
-            vm.openCommandEdit(CommandEditId.SYSTEM_SETTINGS)
-        }
-        if (vm.independentActionBox) {
-            CommandIndexRow(
-                stringResource(R.string.settings_route_about),
-                stringResource(R.string.about_actionbox_sub),
-            ) {
-                vm.openAbout(SettingsRoute.ACTION_BOX_COMMANDS)
+                vm.openCommandEdit(CommandEditId.SEARCH)
             }
         }
         }
     }
-        vm.pendingNewAppShortcut?.let { app ->
-            NewAppShortcutDialog(vm = vm, app = app)
-        }
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
+fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
     val c = LocalMadTheme.current.colors
     val suggestions = vm.absShortcutSuggestions(app)
     val remaining = vm.pendingNewAppRemaining
@@ -330,7 +169,7 @@ private fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(lookCorner())
                 .background(c.card)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -357,13 +196,27 @@ private fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
                     }
                 }
             }
+            val common = vm.pendingCommonShortcut
+            val commonWord = common?.phrases?.minByOrNull { it.length }
             Text(
-                stringResource(R.string.action_box_new_app_body, app.label),
+                if (common != null && commonWord != null) {
+                    stringResource(R.string.action_box_new_common_body, app.label, commonWord)
+                } else {
+                    stringResource(R.string.action_box_new_app_body, app.label)
+                },
                 color = c.muted,
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
             )
-            if (suggestions.isNotEmpty()) {
+            if (common != null) {
+                Text(
+                    stringResource(commonNewAppExplain(common.addon)),
+                    color = c.muted,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                )
+            }
+            if (common == null && suggestions.isNotEmpty()) {
                 Text(
                     stringResource(R.string.action_box_new_app_suggestions),
                     color = c.muted,
@@ -382,7 +235,7 @@ private fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(lookCorner())
                                 .background(if (on) c.primary.copy(alpha = 0.35f) else c.bg)
                                 .clickable { vm.pickNewAppShortcutSuggestion(phrase) }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -390,7 +243,7 @@ private fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
                     }
                 }
             }
-            BasicTextField(
+            if (common == null) BasicTextField(
                 value = vm.newAppShortcutDraft,
                 onValueChange = { raw ->
                     vm.newAppShortcutDraft = raw.filter { it.isLetter() }.take(3).lowercase()
@@ -406,7 +259,7 @@ private fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
                 keyboardActions = KeyboardActions(onDone = { vm.saveNewAppShortcut() }),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(c.bg)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 decorationBox = { inner ->
@@ -420,20 +273,26 @@ private fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
                     inner()
                 },
             )
-            vm.newAppShortcutError?.let { err ->
+            if (common == null) vm.newAppShortcutError?.let { err ->
                 Text(err, color = c.red, fontSize = 12.sp)
             }
             Text(
-                stringResource(R.string.action_box_save_command),
+                if (commonWord != null) {
+                    stringResource(R.string.action_box_new_common_use, commonWord)
+                } else {
+                    stringResource(R.string.action_box_save_command)
+                },
                 color = c.bg,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(c.primary)
-                    .clickable { vm.saveNewAppShortcut() }
+                    .clickable {
+                        if (common != null) vm.acceptCommonNewApp() else vm.saveNewAppShortcut()
+                    }
                     .padding(vertical = 12.dp),
             )
             Text(
@@ -444,7 +303,7 @@ private fun NewAppShortcutDialog(vm: LauncherViewModel, app: LaunchableApp) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(c.secondary)
                     .clickable { vm.skipNewAppShortcut() }
                     .padding(vertical = 12.dp),
@@ -475,7 +334,7 @@ private fun PillChoice(label: String, on: Boolean, onClick: () -> Unit) {
         fontSize = 13.sp,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .background(if (on) c.primary.copy(alpha = 0.35f) else c.bg)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -486,6 +345,7 @@ private fun PillChoice(label: String, on: Boolean, onClick: () -> Unit) {
 private fun ActionBoxPillPreview(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     val pill = s.actionBoxPillColor
+    val pillBorder = s.actionBoxPillBorderColor
     val accent = s.actionBoxTextColor
     val fontScale = s.actionBoxFontScale.coerceIn(0.75f, 1.5f)
     val pillScale = s.actionBoxPillScale.coerceIn(0.75f, 1.5f)
@@ -509,8 +369,8 @@ private fun ActionBoxPillPreview(vm: LauncherViewModel) {
         modifier = Modifier
             .fillMaxWidth()
             .height((48f * pillScale).dp)
-            .clip(RoundedCornerShape(12.dp))
-            .border(1.5.dp, pill.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+            .clip(lookCorner())
+            .border(1.5.dp, pillBorder.copy(alpha = 0.85f), lookCorner())
             .background(pill.copy(alpha = 0.18f))
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -525,7 +385,7 @@ private fun ActionBoxPillPreview(vm: LauncherViewModel) {
             ActionBoxButtonsId.TRAILING -> Unit
         }
         Text(
-            "msg+mom",
+            "weather",
             color = accent,
             fontSize = (16f * fontScale).sp,
             fontFamily = family,
@@ -550,25 +410,26 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     val engine = s.webSearchEngine
     val ddgEngine = engine == WebSearchEngine.DUCKDUCKGO
-    val instantOn = s.instantAnswerCardsEnabled
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(c.secondary.copy(alpha = 0.45f))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(stringResource(R.string.action_box_pill_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        Slider(
+        MadSlider(
             value = s.actionBoxPillScale,
-            onValueChange = { v -> vm.patchAppearanceDraft { it.copy(actionBoxPillScale = v) } },
+            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillScale = v) } },
+            onValueChangeFinished = { vm.commitAppearanceDraft() },
             valueRange = 0.75f..1.5f,
         )
         Text(stringResource(R.string.action_box_pill_font_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        Slider(
+        MadSlider(
             value = s.actionBoxFontScale,
-            onValueChange = { v -> vm.patchAppearanceDraft { it.copy(actionBoxFontScale = v) } },
+            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxFontScale = v) } },
+            onValueChangeFinished = { vm.commitAppearanceDraft() },
             valueRange = 0.75f..1.5f,
         )
         Row(
@@ -616,7 +477,7 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
                 )
                 Text(stringResource(R.string.action_box_pill_show_mic_sub), color = c.muted, fontSize = 12.sp)
             }
-            Switch(
+            MadSwitch(
                 checked = s.actionBoxShowMic,
                 onCheckedChange = { on -> vm.patchAppearanceDraft { it.copy(actionBoxShowMic = on) } },
             )
@@ -631,7 +492,7 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
                 )
                 Text(stringResource(R.string.action_box_pill_show_settings_sub), color = c.muted, fontSize = 12.sp)
             }
-            Switch(
+            MadSwitch(
                 checked = s.actionBoxShowSettings,
                 onCheckedChange = { on -> vm.patchAppearanceDraft { it.copy(actionBoxShowSettings = on) } },
             )
@@ -644,13 +505,22 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
         )
         AccentColorPicker(
             selectedArgb = s.actionBoxPillArgb,
-            onPick = { argb -> vm.patchAppearanceDraft { it.copy(actionBoxPillArgb = argb) } },
+            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillArgb = argb) } },
+            onPickFinished = { vm.commitAppearanceDraft() },
             title = stringResource(R.string.action_box_pill_color),
             subtitle = stringResource(R.string.action_box_pill_color_sub),
         )
         AccentColorPicker(
+            selectedArgb = s.actionBoxPillBorderArgb,
+            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillBorderArgb = argb) } },
+            onPickFinished = { vm.commitAppearanceDraft() },
+            title = stringResource(R.string.action_box_pill_border),
+            subtitle = stringResource(R.string.action_box_pill_border_sub),
+        )
+        AccentColorPicker(
             selectedArgb = s.actionBoxTextArgb,
-            onPick = { argb -> vm.patchAppearanceDraft { it.copy(actionBoxTextArgb = argb) } },
+            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxTextArgb = argb) } },
+            onPickFinished = { vm.commitAppearanceDraft() },
             title = stringResource(R.string.action_box_text_color),
             subtitle = stringResource(R.string.action_box_text_color_sub),
         )
@@ -672,7 +542,7 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
                 color = if (ddgOn) c.fg else c.muted,
                 fontSize = 12.sp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(if (ddgOn) c.primary.copy(alpha = 0.35f) else c.bg)
                     .clickable { vm.setWebSearchEngine(WebSearchEngine.DUCKDUCKGO) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -687,7 +557,7 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
                 color = if (optionalOpen || !ddgEngine) c.fg else c.muted,
                 fontSize = 12.sp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(if (optionalOpen) c.primary.copy(alpha = 0.35f) else c.bg)
                     .clickable { optionalOpen = true }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -719,32 +589,6 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
         ) {
             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(
-                    stringResource(R.string.action_box_instant_answers),
-                    color = c.fg,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    stringResource(
-                        if (ddgEngine) R.string.action_box_instant_answers_sub
-                        else R.string.action_box_instant_answers_ddg_only,
-                    ),
-                    color = if (ddgEngine) c.muted else c.primary,
-                    fontSize = 12.sp,
-                )
-            }
-            Switch(
-                checked = instantOn,
-                enabled = ddgEngine,
-                onCheckedChange = { vm.setInstantAnswersEnabled(it) },
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(
                     stringResource(R.string.settings_experimental_help_window),
                     color = c.fg,
                     fontSize = 15.sp,
@@ -760,7 +604,7 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
                     fontSize = 12.sp,
                 )
             }
-            Switch(
+            MadSwitch(
                 checked = vm.useHelpWindow,
                 onCheckedChange = { vm.setExperimentalHelpWindow(it) },
             )
@@ -781,7 +625,7 @@ private fun OptionalModulesDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(lookCorner())
                 .background(c.card)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
@@ -810,7 +654,7 @@ private fun OptionalModulesDialog(
                         color = if (on) c.fg else c.muted,
                         fontSize = 12.sp,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(lookCorner())
                             .background(if (on) c.primary.copy(alpha = 0.35f) else c.bg)
                             .clickable { onPickEngine(value) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -842,7 +686,7 @@ private fun OptionalModulesDialog(
                             fontSize = 12.sp,
                         )
                     }
-                    Switch(
+                    MadSwitch(
                         checked = on || busy,
                         enabled = vm.offlineModuleBusy == null,
                         onCheckedChange = { vm.setOfflineModule(module.id, it) },
@@ -857,7 +701,7 @@ private fun OptionalModulesDialog(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(c.secondary)
                     .clickable(onClick = onDismiss)
                     .padding(vertical = 12.dp),
@@ -872,7 +716,6 @@ private fun offlineModuleSubtitle(id: String): String = stringResource(
         OfflinePack.CALC -> R.string.action_box_offline_calc_sub
         OfflinePack.CONVERSIONS -> R.string.action_box_offline_conversions_sub
         OfflinePack.CURRENCY -> R.string.action_box_offline_currency_sub
-        OfflinePack.TRANSLATE -> R.string.action_box_offline_translate_sub
         else -> R.string.action_box_offline_modules
     },
 )
@@ -888,7 +731,7 @@ private fun SearchEngineWarningDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(lookCorner())
                 .background(c.card)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -920,7 +763,7 @@ private fun SearchEngineWarningDialog(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(c.primary)
                     .clickable(onClick = onSwitch)
                     .padding(vertical = 12.dp),
@@ -933,7 +776,7 @@ private fun SearchEngineWarningDialog(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(c.secondary)
                     .clickable(onClick = onCancel)
                     .padding(vertical = 12.dp),
@@ -957,51 +800,68 @@ private fun webSearchEngineLabel(engine: WebSearchEngine): String = stringResour
 )
 
 @Composable
-private fun AbsSectionLabel(text: String) {
-    val c = LocalMadTheme.current.colors
-    Text(
-        text,
-        color = c.muted,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold,
-        letterSpacing = 1.2.sp,
-        modifier = Modifier.padding(top = 14.dp, bottom = 2.dp, start = 4.dp),
-    )
-}
-
-@Composable
 private fun CommandIndexRow(
     title: String,
-    subtitle: String,
+    subtitle: String = "",
     token: String? = null,
+    tokenColor: Color? = null,
+    icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val c = LocalMadTheme.current.colors
+    val chip = tokenColor ?: c.primary
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (token != null) {
-            Text(
-                token,
-                color = c.primary,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .border(1.dp, c.primary.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                    .background(c.primary.copy(alpha = 0.12f))
-                    .padding(horizontal = 7.dp, vertical = 4.dp),
-            )
-            Spacer(Modifier.size(10.dp))
+        when {
+            leading != null -> {
+                leading()
+                Spacer(Modifier.size(10.dp))
+            }
+            icon != null -> {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(lookCorner())
+                        .border(1.dp, chip.copy(alpha = 0.45f), lookCorner())
+                        .background(chip.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        icon,
+                        contentDescription = null,
+                        tint = chip,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.size(10.dp))
+            }
+            token != null -> {
+                Text(
+                    token,
+                    color = chip,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(lookCorner())
+                        .border(1.dp, chip.copy(alpha = 0.45f), lookCorner())
+                        .background(chip.copy(alpha = 0.14f))
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                )
+                Spacer(Modifier.size(10.dp))
+            }
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(title, color = c.fg, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-            Text(subtitle, color = c.muted, fontSize = 12.sp)
+            if (subtitle.isNotBlank()) {
+                Text(subtitle, color = c.muted, fontSize = 12.sp)
+            }
         }
         Text("›", color = c.muted, fontSize = 18.sp)
     }
@@ -1013,9 +873,6 @@ fun ActionBoxCommandEditPage(vm: LauncherViewModel) {
     @Suppress("UNUSED_VARIABLE")
     val observed = vm.actionBoxCommandsRev to vm.apps
     when (id) {
-        CommandEditId.HOW_TO -> {
-            ActionBoxHowToPage(onClose = { vm.settingsBack() })
-        }
         CommandEditId.CUSTOM -> {
             Column(
                 modifier = Modifier
@@ -1029,6 +886,7 @@ fun ActionBoxCommandEditPage(vm: LauncherViewModel) {
         CommandEditId.SEARCH -> SearchCommandEditPage(vm)
         CommandEditId.COMMON_APPS -> CommonAppsCommandEditPage(vm)
         CommandEditId.SEARCHABLE_APPS -> SearchableAppsCommandEditPage(vm)
+        CommandEditId.COMPATIBLE_APPS -> CompatibleAppsPage(vm)
         else -> CommandEditBody(vm, id)
     }
 }
@@ -1036,26 +894,6 @@ fun ActionBoxCommandEditPage(vm: LauncherViewModel) {
 @Composable
 private fun SearchCommandEditPage(vm: LauncherViewModel) {
     val c = LocalMadTheme.current.colors
-    var word by remember { mutableStateOf("") }
-    var useLink by remember { mutableStateOf(false) }
-    var link by remember { mutableStateOf("") }
-    var pickedPkg by remember { mutableStateOf("") }
-    var appFilter by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        val pending = vm.consumePendingBangPhrase()
-        if (pending.isEmpty()) return@LaunchedEffect
-        word = pending
-        val hit = AppFuzzy.rank(pending, vm.apps, limit = 1, name = { it.label }).firstOrNull()
-        if (hit != null) {
-            pickedPkg = hit.packageName
-            appFilter = hit.label
-        }
-    }
-    val appHits = if (appFilter.isBlank()) {
-        emptyList()
-    } else {
-        AppFuzzy.rank(appFilter, vm.apps, limit = 6, name = { it.label })
-    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1063,113 +901,34 @@ private fun SearchCommandEditPage(vm: LauncherViewModel) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(stringResource(R.string.action_box_bang_add_title), color = c.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        Text(stringResource(R.string.action_box_bang_add_hint), color = c.muted, fontSize = 12.sp)
-        vm.customBangs.forEach { bang ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(c.secondary.copy(alpha = 0.45f))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            ) {
-                Text("!${bang.phrase}", color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(
-                    if (bang.isLink) bang.searchUrl else bang.packageName,
+                    stringResource(R.string.action_box_instant_answers),
+                    color = c.fg,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    stringResource(R.string.action_box_instant_answers_sub),
                     color = c.muted,
                     fontSize = 12.sp,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp),
                 )
-                Icon(
-                    Icons.Outlined.Close,
-                    contentDescription = stringResource(R.string.action_clear),
-                    tint = c.muted,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable { vm.removeCustomBang(bang.id) },
+                Text(
+                    stringResource(R.string.action_box_ddg_currency_note),
+                    color = c.muted,
+                    fontSize = 12.sp,
                 )
             }
+            MadSwitch(
+                checked = vm.appearanceDraft.instantAnswersEnabled,
+                onCheckedChange = { vm.setInstantAnswersEnabled(it) },
+            )
         }
-        Text(stringResource(R.string.action_box_bang_word), color = c.muted, fontSize = 11.sp)
-        BangField(word, stringResource(R.string.action_box_bang_word_hint)) { word = it }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BangModeChip(stringResource(R.string.action_box_bang_app), selected = !useLink) { useLink = false }
-            BangModeChip(stringResource(R.string.action_box_bang_link), selected = useLink) { useLink = true }
-        }
-        if (useLink) {
-            BangField(link, stringResource(R.string.action_box_bang_link_hint)) { link = it }
-        } else {
-            BangField(appFilter, stringResource(R.string.action_box_bang_filter_app)) { appFilter = it }
-            appHits.forEach { app ->
-                val selected = app.packageName == pickedPkg
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (selected) c.primary.copy(alpha = 0.18f) else c.secondary.copy(alpha = 0.45f))
-                        .clickable {
-                            pickedPkg = app.packageName
-                            appFilter = app.label
-                        }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    AppIcon(app.icon, app.label, size = 28.dp)
-                    Text(app.label, color = c.fg, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp))
-                }
-            }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(c.primary)
-                .clickable {
-                    vm.saveCustomBang(
-                        phraseRaw = word,
-                        packageName = if (useLink) "" else pickedPkg,
-                        searchUrl = if (useLink) link else "",
-                    )
-                }
-                .padding(vertical = 10.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Text(stringResource(R.string.action_box_bang_save), color = c.bg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        }
-        Text(
-            stringResource(R.string.action_box_search_edit_hint),
-            color = c.muted,
-            fontSize = 12.sp,
-            modifier = Modifier.padding(top = 8.dp),
-        )
         CatalogBangSection(vm)
-        Text(stringResource(R.string.action_box_bang_builtin), color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-        if (vm.searchableApps.isEmpty()) {
-            Text(stringResource(R.string.action_box_search_none), color = c.muted, fontSize = 13.sp)
-        } else {
-            vm.searchableApps.forEach { item ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(c.secondary.copy(alpha = 0.45f))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    AppIcon(item.app.icon, item.app.label, size = 28.dp)
-                    Text(
-                        item.def.displayName,
-                        color = c.fg,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(start = 10.dp),
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -1198,7 +957,7 @@ private fun CommonAppsCommandEditPage(vm: LauncherViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(c.secondary.copy(alpha = 0.45f))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
@@ -1294,7 +1053,7 @@ private fun SearchableAppsCommandEditPage(vm: LauncherViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(lookCorner())
                         .background(c.secondary.copy(alpha = 0.45f))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
@@ -1336,7 +1095,7 @@ private fun SearchableAppsCommandEditPage(vm: LauncherViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(lookCorner())
                         .background(c.secondary.copy(alpha = 0.45f))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                 ) {
@@ -1359,7 +1118,7 @@ private fun SearchableAppsCommandEditPage(vm: LauncherViewModel) {
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(lookCorner())
                             .background(if (submitted) c.secondary else c.primary)
                             .clickable(enabled = !submitted && !busy && vm.searchableSubmittingPkg == null) {
                                 vm.submitSearchableApp(app)
@@ -1370,6 +1129,118 @@ private fun SearchableAppsCommandEditPage(vm: LauncherViewModel) {
             }
         }
     }
+}
+
+@Composable
+private fun CompatibleAppsPage(vm: LauncherViewModel) {
+    val c = LocalMadTheme.current.colors
+    val openLabel = stringResource(R.string.action_box_howto_menu_open)
+    val searchLabel = stringResource(R.string.action_box_choice_search)
+    val postLabel = stringResource(R.string.action_box_choice_post)
+    val messageLabel = stringResource(R.string.action_box_option_message)
+    val emailLabel = stringResource(R.string.action_box_option_email)
+    val scheduleLabel = stringResource(R.string.action_box_option_schedule)
+    val browserLabel = stringResource(R.string.action_box_choice_browser)
+    fun choiceLabel(choice: CompatibleApps.Choice): String = when (choice) {
+        CompatibleApps.Choice.OPEN -> openLabel
+        CompatibleApps.Choice.SEARCH -> searchLabel
+        CompatibleApps.Choice.POST -> postLabel
+        CompatibleApps.Choice.MESSAGE -> messageLabel
+        CompatibleApps.Choice.EMAIL -> emailLabel
+        CompatibleApps.Choice.SCHEDULE -> scheduleLabel
+        CompatibleApps.Choice.BROWSER -> browserLabel
+    }
+    val extras = CompatibleApps.tested.filter { CompatibleApps.hasExtra(it) }
+    val openOnly = CompatibleApps.tested.filter { !CompatibleApps.hasExtra(it) }
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            stringResource(R.string.action_box_compatible_apps_hint),
+            color = c.muted,
+            fontSize = 12.sp,
+        )
+        Text(
+            stringResource(R.string.action_box_compatible_extras),
+            color = c.fg,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        extras.forEach { entry -> CompatibleAppRow(vm, entry, ::choiceLabel) }
+        Text(
+            stringResource(R.string.action_box_compatible_open),
+            color = c.fg,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        openOnly.forEach { entry -> CompatibleAppRow(vm, entry, ::choiceLabel) }
+    }
+}
+
+@Composable
+private fun CompatibleAppRow(
+    vm: LauncherViewModel,
+    entry: CompatibleApps.Entry,
+    choiceLabel: (CompatibleApps.Choice) -> String,
+) {
+    val c = LocalMadTheme.current.colors
+    val installed = entry.packages.firstNotNullOfOrNull { pkg ->
+        vm.apps.firstOrNull { it.packageName == pkg }
+    }
+    val shorts = CompatibleApps.shortNames(entry).joinToString(" · ")
+    val options = CompatibleApps.choices(entry).joinToString(" · ") { choiceLabel(it) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(lookCorner())
+            .background(c.secondary.copy(alpha = 0.45f))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        if (installed != null) {
+            AppIcon(installed.icon, installed.label, size = 28.dp, packageName = installed.packageName)
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(lookCorner())
+                    .background(c.secondary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    entry.name.take(1),
+                    color = c.muted,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 10.dp),
+        ) {
+            Text(entry.name, color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (shorts.isNotBlank()) {
+                Text(shorts, color = c.fg, fontSize = 12.sp)
+            }
+            Text(options, color = c.muted, fontSize = 11.sp)
+        }
+    }
+}
+
+private fun commonNewAppExplain(addon: SpaceAddon): Int = when (addon) {
+    SpaceAddon.NAV -> R.string.action_box_new_common_nav
+    SpaceAddon.POST -> R.string.action_box_new_common_post
+    SpaceAddon.CHAT, SpaceAddon.EMAIL -> R.string.action_box_new_common_chat
+    SpaceAddon.SEARCH -> R.string.action_box_new_common_search
+    else -> R.string.action_box_new_common_open
 }
 
 @Composable
@@ -1392,13 +1263,48 @@ private fun commonAddonLabel(addon: SpaceAddon): String = stringResource(
     },
 )
 
+private data class BangChoice(
+    val trigger: String,
+    val title: String,
+    val packageName: String?,
+    val iconUrl: String?,
+    val appIcon: android.graphics.drawable.Drawable?,
+    val appLabel: String?,
+)
+
 @Composable
 private fun CatalogBangSection(vm: LauncherViewModel) {
     val c = LocalMadTheme.current.colors
     var filter by remember { mutableStateOf("") }
+    var picked by remember { mutableStateOf<BangChoice?>(null) }
     val rev = vm.bangCatalogRev
+    val saved = vm.customBangs
+    val needle = filter.trim().removePrefix("!").lowercase()
+    val savedRows = remember(needle, saved, vm.apps) {
+        saved.filter { bang ->
+            !com.madlauncher.action.UnofficialApps.isUnofficial(bang.packageName) &&
+                (needle.isBlank() ||
+                bang.phrase.contains(needle) ||
+                bang.searchUrl.contains(needle, ignoreCase = true) ||
+                vm.apps.any { it.packageName == bang.packageName && it.label.contains(needle, true) })
+        }
+    }
     val rows = remember(filter, rev) {
-        vm.matchingBangCatalog(filter, if (filter.isBlank()) 30 else 60)
+        if (needle.length < 2) emptyList() else vm.matchingBangCatalog(filter, 40)
+    }
+    val installedRows = remember(needle, vm.searchableApps) {
+        vm.searchableApps.filter { item ->
+            needle.isBlank() ||
+                item.def.displayName.contains(needle, ignoreCase = true) ||
+                item.app.label.contains(needle, ignoreCase = true) ||
+                item.def.keywords.any { it.contains(needle) }
+        }.distinctBy { it.app.packageName }
+    }
+    val skip = remember(savedRows, installedRows) {
+        buildSet {
+            savedRows.forEach { add(it.phrase.lowercase()) }
+            installedRows.forEach { row -> row.def.keywords.forEach { add(it.lowercase()) } }
+        }
     }
     Text(
         stringResource(R.string.action_box_bang_catalog, vm.bangCatalogCount()),
@@ -1409,23 +1315,191 @@ private fun CatalogBangSection(vm: LauncherViewModel) {
     )
     Text(stringResource(R.string.action_box_bang_catalog_hint), color = c.muted, fontSize = 12.sp)
     BangField(filter, stringResource(R.string.action_box_bang_catalog_filter)) { filter = it }
-    rows.forEach { entry ->
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+    if (needle.length < 2) {
+        Text(stringResource(R.string.action_box_bang_catalog_type), color = c.muted, fontSize = 12.sp)
+    }
+    savedRows.forEach { bang ->
+        val app = vm.apps.firstOrNull { it.packageName == bang.packageName }
+        val host = bang.searchUrl.substringAfter("://").substringBefore("/").substringBefore("?").removePrefix("www.")
+        BangChoiceRow(
+            title = app?.label ?: bang.phrase,
+            subtitle = "!${bang.phrase}",
+            mark = vm.markFor(bang.phrase, bang.packageName.ifBlank { null }),
+            iconUrl = host.takeIf { it.contains('.') }?.let { "https://www.google.com/s2/favicons?domain=$it&sz=64" },
+            appIcon = app?.icon,
+            appLabel = app?.label,
+        ) {
+            picked = BangChoice(
+                trigger = bang.phrase,
+                title = app?.label ?: bang.phrase,
+                packageName = bang.packageName.ifBlank { null },
+                iconUrl = null,
+                appIcon = app?.icon,
+                appLabel = app?.label,
+            )
+        }
+    }
+    installedRows.forEach { item ->
+        val word = item.def.keywords.firstOrNull().orEmpty()
+        BangChoiceRow(
+            title = item.app.label.ifBlank { item.def.displayName },
+            subtitle = if (word.isBlank()) item.def.displayName else "!$word",
+            mark = vm.markFor(word, item.app.packageName),
+            iconUrl = null,
+            appIcon = item.app.icon,
+            appLabel = item.app.label,
+        ) {
+            picked = BangChoice(
+                trigger = word.ifBlank { item.app.packageName },
+                title = item.app.label.ifBlank { item.def.displayName },
+                packageName = item.app.packageName,
+                iconUrl = null,
+                appIcon = item.app.icon,
+                appLabel = item.app.label,
+            )
+        }
+    }
+    rows.filter { it.trigger.lowercase() !in skip }.forEach { entry ->
+        val pkg = vm.packageForBang(entry)
+        val app = pkg?.let { name -> vm.apps.firstOrNull { it.packageName == name } }
+        val host = BangList.host(entry)
+        BangChoiceRow(
+            title = entry.name,
+            subtitle = "!${entry.trigger}",
+            mark = vm.markFor(entry.trigger, pkg),
+            iconUrl = "https://www.google.com/s2/favicons?domain=$host&sz=64",
+            appIcon = app?.icon,
+            appLabel = app?.label,
+        ) {
+            picked = BangChoice(
+                trigger = entry.trigger,
+                title = entry.name,
+                packageName = pkg,
+                iconUrl = "https://www.google.com/s2/favicons?domain=$host&sz=64",
+                appIcon = app?.icon,
+                appLabel = app?.label,
+            )
+        }
+    }
+    val choice = picked
+    if (choice != null) {
+        val pkg = choice.packageName
+        BangMarkDialog(
+            choice = choice,
+            showGreen = pkg == null || vm.greenSearchReady(pkg),
+            showBlue = pkg != null && vm.blueSearchReady(pkg),
+            onPick = { mark ->
+                vm.setBangMark(choice.trigger, choice.packageName, mark)
+                picked = null
+            },
+            onDismiss = { picked = null },
+        )
+    }
+}
+
+@Composable
+private fun BangChoiceRow(
+    title: String,
+    subtitle: String,
+    mark: BangMark,
+    iconUrl: String?,
+    appIcon: android.graphics.drawable.Drawable?,
+    appLabel: String?,
+    onClick: () -> Unit,
+) {
+    val c = LocalMadTheme.current.colors
+    val off = mark == BangMark.OFF
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(lookCorner())
+            .background(c.secondary.copy(alpha = if (off) 0.22f else 0.45f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Box(modifier = Modifier.size(36.dp)) {
+            when {
+                appIcon != null -> AppIcon(appIcon, appLabel ?: title, size = 32.dp, showFriendlyMark = false)
+                iconUrl != null -> AsyncImage(
+                    model = ImageRequest.Builder(LocalContext.current).data(iconUrl).crossfade(true).build(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(lookCorner()),
+                )
+            }
+            if (mark == BangMark.GREEN) {
+                com.madlauncher.ui.FriendlyMark(Modifier.align(Alignment.BottomEnd), 32.dp)
+            } else if (mark == BangMark.BLUE) {
+                com.madlauncher.ui.FriendlyMark(
+                    Modifier.align(Alignment.BottomEnd),
+                    32.dp,
+                    com.madlauncher.ui.BangSearchMarks.emptyColor,
+                )
+            }
+        }
+        Column(modifier = Modifier.padding(start = 10.dp).weight(1f)) {
+            Text(title, color = if (off) c.muted else c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = c.muted, fontSize = 12.sp, maxLines = 1)
+        }
+    }
+}
+
+@Composable
+private fun BangMarkDialog(
+    choice: BangChoice,
+    showGreen: Boolean,
+    showBlue: Boolean,
+    onPick: (BangMark) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val c = LocalMadTheme.current.colors
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(c.secondary.copy(alpha = 0.45f))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .clip(lookCorner())
+                .background(c.card)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("!${entry.trigger}", color = c.fg, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                entry.name,
-                color = c.muted,
-                fontSize = 12.sp,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 8.dp),
-            )
+            Text(choice.title, color = c.fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("!${choice.trigger}", color = c.muted, fontSize = 12.sp)
+            if (showGreen) {
+                BangMarkOption(BangMark.GREEN, stringResource(R.string.bang_mark_green), stringResource(R.string.bang_mark_green_sub)) { onPick(BangMark.GREEN) }
+            }
+            if (showBlue) {
+                BangMarkOption(BangMark.BLUE, stringResource(R.string.bang_mark_blue), stringResource(R.string.bang_mark_blue_sub)) { onPick(BangMark.BLUE) }
+            }
+            BangMarkOption(BangMark.OFF, stringResource(R.string.bang_mark_off), stringResource(R.string.bang_mark_off_sub)) { onPick(BangMark.OFF) }
+        }
+    }
+}
+
+@Composable
+private fun BangMarkOption(mark: BangMark, title: String, body: String, onClick: () -> Unit) {
+    val c = LocalMadTheme.current.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(lookCorner())
+            .background(c.secondary.copy(alpha = 0.45f))
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+    ) {
+        Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+            if (mark == BangMark.GREEN) {
+                com.madlauncher.ui.FriendlyMark(Modifier, 28.dp)
+            } else if (mark == BangMark.BLUE) {
+                com.madlauncher.ui.FriendlyMark(Modifier, 28.dp, com.madlauncher.ui.BangSearchMarks.emptyColor)
+            }
+        }
+        Column(modifier = Modifier.padding(start = 10.dp)) {
+            Text(title, color = c.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(body, color = c.muted, fontSize = 12.sp)
         }
     }
 }
@@ -1438,7 +1512,7 @@ private fun BangModeChip(label: String, selected: Boolean, onClick: () -> Unit) 
         color = if (selected) c.bg else c.fg,
         fontSize = 12.sp,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(lookCorner())
             .background(if (selected) c.primary else c.secondary.copy(alpha = 0.45f))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -1455,7 +1529,7 @@ private fun BangField(value: String, hint: String, onChange: (String) -> Unit) {
         textStyle = TextStyle(color = c.fg, fontSize = 14.sp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .background(c.secondary.copy(alpha = 0.45f))
             .padding(horizontal = 10.dp, vertical = 10.dp),
         decorationBox = { inner ->
@@ -1540,7 +1614,7 @@ private fun CommandEditBody(vm: LauncherViewModel, id: CommandEditId) {
                     }
                     .zIndex(20f)
                     .graphicsLayer { alpha = 0.92f }
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(c.secondary)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1560,6 +1634,7 @@ private fun commandKindsFor(id: CommandEditId): List<ActionAppKind> = when (id) 
     CommandEditId.TRANSLATE -> listOf(ActionAppKind.Translator)
     CommandEditId.NAV -> listOf(ActionAppKind.Nav)
     CommandEditId.AI -> listOf(ActionAppKind.Ai)
+    CommandEditId.GAMES -> listOf(ActionAppKind.Game)
     CommandEditId.ADD_CONTACT -> listOf(ActionAppKind.Contacts)
     else -> emptyList()
 }
@@ -1593,7 +1668,7 @@ private fun SingleAliasTargetSection(vm: LauncherViewModel, target: AliasTarget)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(c.secondary.copy(alpha = 0.45f))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1671,7 +1746,7 @@ private fun YourCommandsSection(vm: LauncherViewModel) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(c.secondary.copy(alpha = 0.45f))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1713,7 +1788,7 @@ private fun YourCommandsSection(vm: LauncherViewModel) {
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(lookCorner())
                     .clickable { addOpen = !addOpen }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             )
@@ -1723,15 +1798,67 @@ private fun YourCommandsSection(vm: LauncherViewModel) {
             color = c.muted,
             fontSize = 12.sp,
         )
-        if (vm.userShortcuts.isEmpty() && !addOpen) {
+        val detected = vm.acceptedCommonPackages.mapNotNull { pkg ->
+            val shortcut = CommonAppShortcuts.byPackage(pkg) ?: return@mapNotNull null
+            val app = vm.apps.firstOrNull { it.packageName.equals(pkg, ignoreCase = true) } ?: return@mapNotNull null
+            shortcut to app
+        }.distinctBy { it.first.id }
+        if (vm.userShortcuts.isEmpty() && detected.isEmpty() && !addOpen) {
             Text(stringResource(R.string.action_box_no_custom_commands), color = c.muted, fontSize = 12.sp)
         }
+        detected.forEach { (shortcut, app) ->
+            val word = shortcut.phrases.minBy { it.length }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(lookCorner())
+                    .background(c.bg)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                AppIcon(app.icon, app.label, size = 32.dp, packageName = app.packageName)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 10.dp),
+                ) {
+                    Text(app.label, color = c.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        stringResource(R.string.action_box_detected_shortcut_sub, word),
+                        color = c.muted,
+                        fontSize = 12.sp,
+                    )
+                }
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.action_clear),
+                    tint = c.muted,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clickable { vm.forgetDetectedShortcut(shortcut.id) },
+                )
+            }
+        }
         vm.userShortcuts.forEach { shortcut ->
-            val appLabel = vm.apps.firstOrNull { it.packageName == shortcut.packageName }?.label
-                ?: shortcut.packageName
+            val app = vm.apps.firstOrNull { it.packageName == shortcut.packageName }
+            val appLabel = app?.label ?: shortcut.packageName
+            val words = shortcut.phrases.joinToString(" · ")
+            val summary = shortcutSummary(shortcut, appLabel)
             CommandIndexRow(
-                title = shortcut.phrases.joinToString(" · ").ifBlank { appLabel },
-                subtitle = shortcutSummary(shortcut, appLabel),
+                title = appLabel,
+                subtitle = when {
+                    words.isBlank() -> summary
+                    shortcut.isCombo -> "$words · $summary"
+                    else -> words
+                },
+                leading = {
+                    AppIcon(
+                        drawable = app?.icon,
+                        contentDescription = appLabel,
+                        size = 32.dp,
+                        packageName = shortcut.packageName,
+                    )
+                },
             ) { editingId = shortcut.id }
         }
         if (addOpen) {
@@ -1986,7 +2113,7 @@ private fun WizardCta(label: String, enabled: Boolean, onClick: () -> Unit) {
         fontSize = 13.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .background(if (enabled) c.primary else c.bg)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -2007,7 +2134,18 @@ private fun SavedShortcutEditor(vm: LauncherViewModel, shortcut: UserShortcut) {
     val combo = shortcut.combo
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.weight(1f).clickable { picking = !picking }) {
+            AppIcon(
+                drawable = app?.icon,
+                contentDescription = app?.label ?: shortcut.packageName,
+                size = 32.dp,
+                packageName = shortcut.packageName,
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp)
+                    .clickable { picking = !picking },
+            ) {
                 Text(
                     app?.label ?: shortcut.packageName,
                     color = c.fg,
@@ -2118,7 +2256,7 @@ private fun shortcutSummary(shortcut: UserShortcut, appLabel: String): String {
     val combo = shortcut.combo
     val contact = shortcut.contact?.takeIf { it.isPresent }
     return when {
-        !shortcut.isCombo -> stringResource(R.string.action_box_opens_this_app)
+        !shortcut.isCombo -> stringResource(R.string.help_custom_opens, appLabel)
         combo == UserShortcutCombo.SOCIAL -> stringResource(R.string.action_box_combo_opens_social, appLabel)
         contact != null && combo == UserShortcutCombo.CHAT ->
             stringResource(R.string.action_box_combo_opens_chat, appLabel, contact.name.ifBlank { contact.phone })
@@ -2142,7 +2280,7 @@ private fun ShortcutKindRow(kind: UserShortcutKind, onPick: (UserShortcutKind) -
                 color = if (on) c.fg else c.muted,
                 fontSize = 12.sp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(if (on) c.primary.copy(alpha = 0.35f) else c.bg)
                     .clickable { onPick(value) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2162,7 +2300,7 @@ private fun ComboTypeRow(combo: UserShortcutCombo, onPick: (UserShortcutCombo) -
                 color = if (on) c.fg else c.muted,
                 fontSize = 12.sp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(if (on) c.primary.copy(alpha = 0.35f) else c.bg)
                     .clickable { onPick(value) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2216,7 +2354,7 @@ private fun ComboAppPicker(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(lookCorner())
                         .background(if (on) c.primary.copy(alpha = 0.2f) else c.bg)
                         .clickable { onPick(app.packageName) }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -2256,7 +2394,7 @@ private fun ComboContactBlock(
         color = c.fg,
         fontSize = 12.sp,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(lookCorner())
             .clickable { onPick(null) }
             .padding(vertical = 4.dp),
     )
@@ -2284,7 +2422,7 @@ private fun ComboContactBlock(
                 fontSize = 12.sp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(lookCorner())
                     .background(if (on) c.primary.copy(alpha = 0.16f) else c.bg)
                     .clickable { onPick(UserShortcutContact.from(entry)) }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -2328,7 +2466,7 @@ private fun ShortcutAppPicker(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(lookCorner())
                         .background(if (on) c.primary.copy(alpha = 0.2f) else c.bg)
                         .clickable { onPick(app.packageName) }
                         .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -2359,14 +2497,26 @@ private fun AliasTargetWordGroup(
     onDoneEdit: (AliasTarget, String) -> Unit,
 ) {
     val c = LocalMadTheme.current.colors
+    val packRev = com.madlauncher.data.LanguageCommandPack.revision.intValue
     val builtIn = CommandAliases.builtIn(target)
     val extra = vm.userAliases.phrases(target)
+    val packWords = remember(packRev, target) { CommandAliases.packPhrases(target) }
     val alwaysShow = CommandAliases.stockPhrases(target).isNotEmpty()
-    if (!alwaysShow && extra.isEmpty() && !forceShow) return
+    if (!alwaysShow && extra.isEmpty() && packWords.isEmpty() && !forceShow) return
+    val editable = (builtIn + extra).distinctBy { it.lowercase() }
+    val packOnly = packWords.filter { word ->
+        editable.none { it.equals(word, ignoreCase = true) }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(aliasTargetLabelRes(target)), color = c.fg, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        if (packOnly.isNotEmpty()) {
+            Text(stringResource(R.string.action_box_pack_words), color = c.muted, fontSize = 11.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                packOnly.forEach { word -> PackWordChip(word) }
+            }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            (builtIn + extra).distinctBy { it.lowercase() }.forEach { word ->
+            editable.forEach { word ->
                 val isEditing = editing?.first == target && editing?.second.equals(word, ignoreCase = true) == true
                 if (isEditing) {
                     AliasEditChip(
@@ -2397,14 +2547,29 @@ private fun AliasTargetWordGroup(
 }
 
 @Composable
+private fun PackWordChip(word: String) {
+    val c = LocalMadTheme.current.colors
+    Text(
+        word,
+        color = c.fg,
+        fontSize = 12.sp,
+        modifier = Modifier
+            .clip(lookCorner())
+            .background(c.secondary)
+            .border(1.dp, c.muted.copy(alpha = 0.35f), lookCorner())
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
 private fun AliasChip(word: String, onEdit: () -> Unit, onRemove: () -> Unit) {
     val c = LocalMadTheme.current.colors
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(lookCorner())
             .background(c.primary.copy(alpha = 0.14f))
-            .border(1.dp, c.primary.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+            .border(1.dp, c.primary.copy(alpha = 0.3f), lookCorner())
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Text(
@@ -2435,9 +2600,9 @@ private fun AliasEditChip(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(lookCorner())
             .background(c.bg)
-            .border(1.dp, c.primary, RoundedCornerShape(8.dp))
+            .border(1.dp, c.primary, lookCorner())
             .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         BasicTextField(
@@ -2474,7 +2639,7 @@ private fun AliasDraftRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(lookCorner())
             .background(c.bg)
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
@@ -2531,7 +2696,7 @@ private fun CommandKindSection(
                 val origin = coords.positionInWindow()
                 onSectionBounds(origin.y, origin.y + coords.size.height)
             }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(c.secondary.copy(alpha = 0.45f))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2554,7 +2719,7 @@ private fun CommandKindSection(
                 tint = c.primary,
                 modifier = Modifier
                     .size(28.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(lookCorner())
                     .clickable { addOpen = !addOpen }
                     .padding(4.dp),
             )
@@ -2601,7 +2766,7 @@ private fun CommandKindSection(
                             fontSize = 13.sp,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(lookCorner())
                                 .clickable {
                                     vm.addCommandApp(kind, app.packageName)
                                     addOpen = false
@@ -2636,9 +2801,9 @@ private fun CommandAppRow(
                 origin = coords.positionInWindow()
                 onBounds(origin.y + coords.size.height / 2f)
             }
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .background(row.app.color.copy(alpha = 0.12f))
-            .border(1.dp, row.app.color.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
+            .border(1.dp, row.app.color.copy(alpha = 0.28f), lookCorner())
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2679,7 +2844,7 @@ private fun CommandAppRow(
             tint = c.muted,
             modifier = Modifier
                 .size(22.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(lookCorner())
                 .clickable(onClick = onRemove),
         )
     }
@@ -2719,7 +2884,7 @@ private fun CloseAddListRow(onClose: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(lookCorner())
             .background(c.bg.copy(alpha = 0.55f))
             .clickable(onClick = onClose)
             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2748,6 +2913,7 @@ internal fun commandKindLabel(kind: ActionAppKind): String = stringResource(
         ActionAppKind.Notes -> R.string.action_box_kind_notes
         ActionAppKind.Translator -> R.string.action_box_kind_translate
         ActionAppKind.Ai -> R.string.action_box_kind_ai
+        ActionAppKind.Game -> R.string.action_box_kind_games
         ActionAppKind.Contacts -> R.string.action_box_kind_contacts_apps
     },
 )

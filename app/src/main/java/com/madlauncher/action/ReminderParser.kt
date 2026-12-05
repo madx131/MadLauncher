@@ -32,7 +32,7 @@ object ReminderParser {
     private val leadIn = Regex("""^(me\s+to|me|to)\s+""", RegexOption.IGNORE_CASE)
 
     fun parse(raw: String): ParsedReminder {
-        val source = raw.trim()
+        val source = com.madlauncher.data.LanguageCommandPack.rewrite("time", raw.trim())
         if (source.isEmpty()) return ParsedReminder("")
 
         inDuration.find(source)?.let { m ->

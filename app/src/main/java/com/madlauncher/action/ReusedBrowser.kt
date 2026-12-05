@@ -61,6 +61,40 @@ object ReusedBrowser {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         if (uri.scheme != "https" && uri.scheme != "http") return false
         val browser = browserPackage(context) ?: return false
+        return openInPackage(context, uri, browser)
+    }
+
+    /**
+     * Opens [url] in a real browser only. Never falls back to a bare VIEW — that lets
+     * Copilot / ChatGPT claim the https link and drop the query.
+     * Edge is skipped for Microsoft hosts because it often hands off to the Copilot app.
+     */
+    fun openAwayFromApp(
+        context: Context,
+        url: String,
+        blockedPackages: Collection<String> = emptyList(),
+    ): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        if (uri.scheme != "https" && uri.scheme != "http") return false
+        val host = uri.host.orEmpty().lowercase()
+        val blocked = blockedPackages.toMutableSet().apply {
+            addAll(AiAgents.all.flatMap { it.packages })
+            add("com.microsoft.bing")
+            add("com.microsoft.copilot")
+            // Edge / Bing hand Copilot links into the app and drop the query.
+            if ("copilot.microsoft.com" in host || "bing.com" in host || host.endsWith(".microsoft.com")) {
+                add("com.microsoft.emmx")
+                add("com.microsoft.bing")
+            }
+        }
+        for (browser in browserCandidates(context)) {
+            if (browser in blocked) continue
+            if (openInPackage(context, uri, browser)) return true
+        }
+        return false
+    }
+
+    private fun openInPackage(context: Context, uri: Uri, browser: String): Boolean {
         val intent = Intent(Intent.ACTION_VIEW, uri).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
             setPackage(browser)
@@ -79,17 +113,17 @@ object ReusedBrowser {
         }.getOrDefault(false)
     }
 
-    internal fun browserPackage(context: Context): String? {
+    /** The phone's default https browser, then other installed browsers. */
+    internal fun browserPackage(context: Context): String? =
+        browserCandidates(context).firstOrNull()
+
+    private fun browserCandidates(context: Context): List<String> {
         val pm = context.packageManager
         val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/"))
             .addCategory(Intent.CATEGORY_BROWSABLE)
-        val resolved = runCatching {
-            pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-        }.getOrNull()
-        if (isBrowserPackage(context, resolved)) return resolved
         val installed = runCatching {
             pm.queryIntentActivities(probe, PackageManager.MATCH_ALL)
-                .map { it.activityInfo.packageName }
+                .mapNotNull { it.activityInfo?.packageName }
                 .distinct()
         }.getOrDefault(emptyList())
         val known = listOf(
@@ -99,18 +133,47 @@ object ReusedBrowser {
             "com.sec.android.app.sbrowser",
             "org.mozilla.firefox",
             "com.brave.browser",
-            "com.microsoft.emmx",
             "com.opera.browser",
             "com.duckduckgo.mobile.android",
             "com.android.browser",
+            "com.microsoft.emmx",
         )
-        return known.firstOrNull { it in installed }
-            ?: installed.firstOrNull { isBrowserPackage(context, it) }
+        val ordered = LinkedHashSet<String>()
+        val resolved = runCatching {
+            pm.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        }.getOrNull()
+        // Prefer the system default (Edge on this phone), not Chrome-first.
+        if (isBrowserPackage(context, resolved) && resolved !in AiAgents.all.flatMap { it.packages }) {
+            ordered.add(resolved!!)
+        }
+        known.filterTo(ordered) { it in installed && isBrowserPackage(context, it) }
+        installed.filterTo(ordered) { isBrowserPackage(context, it) }
+        return ordered.toList()
     }
 
     private fun isBrowserPackage(context: Context, packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
         if (packageName == "android" || packageName == context.packageName) return false
-        return true
+        if (AiAgents.owns(packageName)) return false
+        if (packageName == "com.microsoft.bing" || packageName == "com.microsoft.copilot") return false
+        // Must also handle a plain https home page — filters out many app-link hijackers.
+        val pm = context.packageManager
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER).setPackage(packageName)
+        val isAppBrowser = runCatching {
+            pm.resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY) != null
+        }.getOrDefault(false)
+        if (isAppBrowser) return true
+        return packageName in setOf(
+            "com.android.chrome",
+            "com.chrome.beta",
+            "com.chrome.dev",
+            "com.sec.android.app.sbrowser",
+            "org.mozilla.firefox",
+            "com.brave.browser",
+            "com.opera.browser",
+            "com.duckduckgo.mobile.android",
+            "com.android.browser",
+            "com.microsoft.emmx",
+        )
     }
 }

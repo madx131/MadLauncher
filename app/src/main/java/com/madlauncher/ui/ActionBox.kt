@@ -9,11 +9,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.core.content.ContextCompat
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +29,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -44,6 +53,7 @@ import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.KeyboardTab
 import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Refresh
@@ -52,9 +62,11 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,13 +78,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -81,22 +98,25 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import com.madlauncher.LauncherWindowDismiss
 import com.madlauncher.R
 import com.madlauncher.action.ActionCommand
+import com.madlauncher.action.AppChoice
 import com.madlauncher.action.ActionAppKind
 import com.madlauncher.action.AppFuzzy
 import com.madlauncher.action.UserShortcutCombo
 import com.madlauncher.action.UserShortcutKind
 import com.madlauncher.action.TranslateCommandParser
 import com.madlauncher.action.TranslateLangSlot
+import com.madlauncher.action.BangList
 import com.madlauncher.action.CalcResult
 import com.madlauncher.action.CommandDetector
 import com.madlauncher.action.CommonAppShortcuts
@@ -114,7 +134,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Translate
 import com.madlauncher.data.ActionBoxButtonsId
-import com.madlauncher.data.ActionBoxFontId
+import com.madlauncher.data.MadLookId
 import com.madlauncher.data.ContactEntry
 import com.madlauncher.data.LaunchableApp
 import com.madlauncher.action.InstalledActionApp
@@ -123,6 +143,13 @@ import com.madlauncher.ui.action.ActionCta
 import com.madlauncher.ui.action.AppViaList
 import com.madlauncher.ui.action.AppViaTile
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.applyLauncherColors
+import com.madlauncher.ui.theme.lookTypeface
+import com.madlauncher.ui.theme.menuOutline
+import com.madlauncher.ui.theme.lookCorner
+import com.madlauncher.ui.theme.fakeShine
+import com.madlauncher.ui.theme.paperGrain
+import com.madlauncher.ui.theme.plateRivets
 
 @Composable
 fun ActionBox(
@@ -130,7 +157,12 @@ fun ActionBox(
     modifier: Modifier = Modifier,
     expandedMaxHeight: Dp = 380.dp,
 ) {
-    val theme = LocalMadTheme.current
+    val look = vm.displayAppearance.actionBoxStyle()
+    val styled = true
+    val theme = LocalMadTheme.current.copy(
+        colors = ActionBoxPalette.colorsFor(look, vm.displayAppearance.actionBoxLight)
+            .applyLauncherColors(vm.displayAppearance.launcherColors),
+    )
     val c = theme.colors
     val accent = vm.displayAppearance.actionBoxTextColor
     val pill = vm.displayAppearance.actionBoxPillColor
@@ -161,88 +193,30 @@ fun ActionBox(
     }
 
     val cmd = vm.command
-    val leading = when {
-        vm.searchScope != null -> Icons.Outlined.Search
-        vm.composeKind == ActionAppKind.Translator -> Icons.Outlined.Translate
-        vm.composeKind == ActionAppKind.Notes -> Icons.Outlined.EditNote
-        vm.composeKind == ActionAppKind.Contacts -> Icons.Outlined.PersonAdd
-        vm.composeKind == ActionAppKind.Ai -> Icons.Outlined.AutoAwesome
-        vm.composeKind == ActionAppKind.Nav -> Icons.Outlined.Map
-        vm.composeContact != null && vm.composeApp == null -> Icons.Outlined.Person
-        vm.contactLookupActive || cmd is ActionCommand.ContactLookup -> Icons.Outlined.Person
-        vm.composeApp != null -> Icons.Outlined.Person
-        cmd is ActionCommand.ChatPick -> Icons.Outlined.Person
-        cmd is ActionCommand.AiAsk -> Icons.Outlined.AutoAwesome
-        cmd is ActionCommand.PostPick -> Icons.Outlined.Campaign
-        cmd is ActionCommand.Call || cmd is ActionCommand.Emergency -> Icons.Outlined.Phone
-        cmd is ActionCommand.VideoCall -> Icons.Outlined.Videocam
-        cmd is ActionCommand.NotePick -> Icons.Outlined.EditNote
-        cmd is ActionCommand.AddContact -> Icons.Outlined.PersonAdd
-        cmd is ActionCommand.Translate -> Icons.Outlined.Translate
-        cmd is ActionCommand.Navigate -> Icons.Outlined.Map
-        cmd is ActionCommand.OpenApp -> Icons.Outlined.Apps
-        cmd is ActionCommand.OpenCommonApp -> Icons.Outlined.Apps
-        cmd is ActionCommand.QuickCombo -> when (cmd.combo) {
-            UserShortcutCombo.SOCIAL -> Icons.Outlined.Campaign
-            UserShortcutCombo.CALL -> Icons.Outlined.Phone
-            UserShortcutCombo.VIDEO -> Icons.Outlined.Videocam
-            UserShortcutCombo.CHAT -> Icons.Outlined.Person
-        }
-        cmd is ActionCommand.AddUserCommand -> Icons.Outlined.Add
-        vm.calcMode || cmd is ActionCommand.Calc -> Icons.Outlined.Calculate
-        cmd is ActionCommand.UpdateApps -> Icons.Outlined.Refresh
-        cmd is ActionCommand.BarrelRoll -> Icons.Outlined.Search
-        else -> Icons.Outlined.Search
-    }
-    val expanded = vm.actionQuery.isNotBlank() || vm.composeApp != null ||
-        vm.searchScope != null ||
-        vm.composeContact != null ||
-        vm.contactLookupActive ||
-        vm.commandPickerOpen ||
-        vm.composeKind == ActionAppKind.Translator ||
-        vm.composeKind == ActionAppKind.Notes ||
-        vm.composeKind == ActionAppKind.Contacts ||
-        vm.composeKind == ActionAppKind.Ai ||
-        vm.composeKind == ActionAppKind.Nav ||
-        vm.composeKind == ActionAppKind.Messaging ||
-        vm.composeKind == ActionAppKind.Email ||
-        vm.composeKind == ActionAppKind.Social ||
-        vm.composeKind == ActionAppKind.VoiceCall ||
-        vm.composeKind == ActionAppKind.VideoCall ||
-        vm.stickyCompose ||
-        vm.calcMode ||
-        vm.spaceAddon != null ||
-        vm.actionBoxHowToOpen ||
-        cmd !is ActionCommand.None
-    val symbolFilter = CommandDetector.isSymbolFilter(vm.actionQuery)
-    val plainSearch = cmd is ActionCommand.None && vm.composeApp == null &&
-        vm.composeContact == null &&
-        !vm.contactLookupActive &&
-        vm.composeKind != ActionAppKind.Translator &&
-        vm.composeKind != ActionAppKind.Notes &&
-        vm.composeKind != ActionAppKind.Ai &&
-        vm.composeKind != ActionAppKind.Nav &&
-        vm.composeKind != ActionAppKind.Messaging &&
-        vm.composeKind != ActionAppKind.Contacts &&
-        vm.composeKind != ActionAppKind.Social &&
-        vm.composeKind != ActionAppKind.VoiceCall &&
-        vm.composeKind != ActionAppKind.VideoCall &&
-        !vm.stickyCompose &&
-        !vm.calcMode
+    val leading = Icons.Outlined.Search
+    val contactScoped = vm.searchScope?.let { scope ->
+        scope.def.contactSearch ||
+            com.madlauncher.action.ActionApps.needsContactSearch(scope.app.packageName, scope.app.label)
+    } == true
+    // Contact Search must show the people list; isolated pill-only hides it.
+    val showResultsMenu = !vm.isolatedAppSearch || contactScoped
+    val expanded = showResultsMenu && (vm.actionMenuOpen || vm.actionQuery.isNotBlank() || contactScoped)
 
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(vm.calcMode, vm.actionQuery) {
         if (vm.calcMode) keyboard?.hide()
     }
+    LaunchedEffect(vm.searchScope, vm.bangScope) {
+        if (vm.searchScope != null || vm.bangScope != null) {
+            focus.requestFocus()
+            keyboard?.show()
+        }
+    }
 
     val pillLook = vm.displayAppearance
     val fontScale = pillLook.actionBoxFontScale.coerceIn(0.75f, 1.5f)
     val pillScale = pillLook.actionBoxPillScale.coerceIn(0.75f, 1.5f)
-    val pillFont = when (pillLook.actionBoxFont) {
-        ActionBoxFontId.SERIF -> FontFamily.Serif
-        ActionBoxFontId.MONO -> FontFamily.Monospace
-        ActionBoxFontId.DEFAULT -> FontFamily.Default
-    }
+    val pillFont = pillLook.lookTypeface()
     val fieldStyle = MaterialTheme.typography.bodyLarge.copy(
         color = accent,
         fontSize = (16f * fontScale).sp,
@@ -301,13 +275,148 @@ fun ActionBox(
         line.toDp() + (20.dp * pillScale)
     }
     val buttonPlacement = pillLook.actionBoxButtons
+    val menuOnRight = vm.displayAppearance.actionBoxMenuOnRight
+    val fieldOnTop = vm.displayAppearance.actionBoxFieldOnTop
+    var fieldDragY by remember { mutableStateOf(0f) }
+    val menuButton: @Composable () -> Unit = {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .pointerInput(fieldOnTop) {
+                    val slop = 12.dp.toPx()
+                    val threshold = 64.dp.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        var total = 0f
+                        var dragging = false
+                        var released = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                released = true
+                                break
+                            }
+                            total += change.positionChange().y
+                            if (!dragging && abs(total) > slop) dragging = true
+                            if (dragging) {
+                                change.consume()
+                                fieldDragY = total
+                            }
+                        }
+                        if (dragging) {
+                            val onTop = when {
+                                total < -threshold -> true
+                                total > threshold -> false
+                                else -> fieldOnTop
+                            }
+                            fieldDragY = 0f
+                            if (onTop != fieldOnTop) {
+                                vm.patchAppearance { it.copy(actionBoxFieldOnTop = onTop) }
+                            }
+                        } else if (released) {
+                            fieldDragY = 0f
+                            vm.toggleActionMenu()
+                        } else {
+                            fieldDragY = 0f
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Menu,
+                contentDescription = stringResource(R.string.action_box_menu),
+                tint = if (expanded) LocalMadTheme.current.colors.primary else accent,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
 
+    val sheetFont = pillLook.lookTypeface()
+    val sheetRadius = if (!styled) 18.dp else when (look) {
+        MadLookId.MAD -> 20.dp
+        MadLookId.PAPER -> 22.dp
+        MadLookId.GLASS -> 28.dp
+        MadLookId.SIGNAL -> 6.dp
+        MadLookId.INK, MadLookId.SHELF, MadLookId.ARMOUR -> 0.dp
+        MadLookId.EINK -> 2.dp
+        MadLookId.BLOOM -> 32.dp
+        MadLookId.BIT_8, MadLookId.BIT_16 -> 0.dp
+        MadLookId.BIT_32 -> 2.dp
+        MadLookId.BIT_64 -> 28.dp
+    }
+    val sheetShadow = if (!styled) 20.dp else when (look) {
+        MadLookId.MAD -> 8.dp
+        MadLookId.PAPER -> 16.dp
+        MadLookId.BLOOM -> 12.dp
+        MadLookId.BIT_32 -> 4.dp
+        MadLookId.BIT_64 -> 16.dp
+        else -> 0.dp
+    }
+    val sheetFill = when {
+        !styled -> c.card.copy(alpha = theme.windowAlpha)
+        look == MadLookId.GLASS -> c.card.copy(alpha = 0.32f)
+        look == MadLookId.SHELF || look == MadLookId.INK -> c.bg.copy(alpha = 0.04f)
+        look == MadLookId.PAPER -> c.card.copy(alpha = 0.98f)
+        look == MadLookId.BLOOM -> c.card.copy(alpha = 0.86f)
+        look == MadLookId.BIT_8 -> c.card
+        look == MadLookId.BIT_16 -> c.card.copy(alpha = 0.98f)
+        look == MadLookId.BIT_32 -> c.card.copy(alpha = 0.96f)
+        look == MadLookId.BIT_64 -> c.card.copy(alpha = 0.9f)
+        look == MadLookId.ARMOUR -> c.card.copy(alpha = 0.97f)
+        look == MadLookId.EINK -> c.card
+        else -> c.bg.copy(alpha = 0.94f)
+    }
+    val sheetBorder = when {
+        !styled -> c.border
+        look == MadLookId.GLASS -> c.fg.copy(alpha = 0.38f)
+        look == MadLookId.SIGNAL -> c.primary
+        look == MadLookId.BIT_8 || look == MadLookId.BIT_16 || look == MadLookId.BIT_32 -> c.fg
+        look == MadLookId.BIT_64 -> Color.Transparent
+        look == MadLookId.ARMOUR -> c.fg.copy(alpha = 0.78f)
+        look == MadLookId.EINK -> c.fg.copy(alpha = 0.35f)
+        else -> c.border.copy(alpha = 0f)
+    }
+    val sheetBorderWidth = when {
+        !styled -> 1.dp
+        look == MadLookId.BIT_8 -> 4.dp
+        look == MadLookId.BIT_16 -> 3.dp
+        look == MadLookId.BIT_32 -> 2.dp
+        look == MadLookId.SIGNAL -> 1.5.dp
+        look == MadLookId.ARMOUR -> 2.dp
+        look == MadLookId.EINK -> 1.dp
+        sheetBorder.alpha <= 0.01f -> 0.dp
+        else -> 1.dp
+    }
+    val sheetShape = RoundedCornerShape(sheetRadius)
+    CompositionLocalProvider(
+        LocalMadTheme provides theme,
+        LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(fontFamily = sheetFont, color = c.fg),
+    ) {
     Column(
         modifier = modifier
-            .shadow(20.dp, RoundedCornerShape(18.dp))
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.card.copy(alpha = theme.windowAlpha))
-            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .then(if (showResultsMenu) Modifier.fillMaxHeight() else Modifier.wrapContentHeight())
+            .shadow(sheetShadow, sheetShape)
+            .clip(sheetShape)
+            .background(sheetFill)
+            .then(
+                if (sheetBorderWidth <= 0.dp) Modifier
+                else Modifier.border(sheetBorderWidth, sheetBorder, sheetShape),
+            )
+            .then(
+                if (styled && look == MadLookId.ARMOUR) Modifier.plateRivets(c.fg) else Modifier,
+            )
+            .then(
+                if (vm.displayAppearance.iconFinish == com.madlauncher.data.IconFinishId.SHINE) {
+                    Modifier.fakeShine()
+                } else {
+                    Modifier
+                },
+            )
+            .then(
+                if (styled && look == MadLookId.EINK) Modifier.paperGrain() else Modifier,
+            )
             .onPreviewKeyEvent { event ->
                 val enter = event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.DirectionCenter
                 if (!enter) return@onPreviewKeyEvent false
@@ -317,474 +426,74 @@ fun ActionBox(
             .padding(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (vm.actionBoxHowToOpen) {
-            ActionBoxHowToPager(
-                onSkip = { vm.dismissActionBoxHowTo() },
-                onDone = { vm.dismissActionBoxHowTo() },
-                compact = true,
-            )
-            Spacer(Modifier.height(10.dp))
-        }
-        AnimatedVisibility(
-            visible = expanded,
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f, fill = false),
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(bottom = 10.dp)
-                    .heightIn(max = expandedMaxHeight)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+        LaunchedEffect(contactScoped, vm.actionBoxOpen) {
+            if (vm.actionBoxOpen && contactScoped && !madOs &&
+                !com.madlauncher.data.PermissionChecker.granted(context, Manifest.permission.READ_CONTACTS)
             ) {
-                    vm.searchScope?.let { scope ->
-                        if (vm.actionQuery.isNotBlank()) {
-                            ActionCta(
-                                label = stringResource(R.string.search_in_app, vm.actionQuery, scope.def.displayName),
-                                sublabel = scope.app.label,
-                                color = Color(scope.def.color),
-                                onClick = { vm.searchInScope() },
-                            )
-                        } else {
-                            Text(
-                                stringResource(R.string.placeholder_search_in, scope.def.displayName),
-                                color = LocalMadTheme.current.colors.muted,
-                                fontSize = 13.sp,
-                            )
-                        }
-                    }
-
-                    ComposeBanner(vm)
-
-                    when {
-                        cmd is ActionCommand.Help ||
-                            (vm.commandPickerOpen && cmd is ActionCommand.None) -> {
-                            CommandHelpList(vm, onPick = { vm.applyHelpCommand(it) })
-                        }
-                        cmd is ActionCommand.AddUserCommand -> {
-                            AddCommandFromPill(vm, cmd.phrase)
-                        }
-                        vm.composeApp != null && vm.composeKind == ActionAppKind.Social -> {
-                            ActionCta(
-                                label = if (vm.actionQuery.isBlank()) stringResource(R.string.type_your_post) else stringResource(R.string.post_to_app, vm.composeApp!!.name),
-                                sublabel = vm.composeApp!!.name,
-                                color = vm.composeApp!!.color,
-                                enabled = vm.actionQuery.isNotBlank(),
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        vm.composeApp != null && vm.composeKind == ActionAppKind.Nav -> {
-                            ActionCta(
-                                label = if (vm.actionQuery.isBlank()) {
-                                    stringResource(R.string.placeholder_navigate_place)
-                                } else {
-                                    stringResource(R.string.navigate_to_destination, vm.actionQuery)
-                                },
-                                sublabel = vm.composeApp!!.name,
-                                color = vm.composeApp!!.color,
-                                enabled = vm.actionQuery.isNotBlank(),
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        vm.composeApp != null && vm.composeKind == ActionAppKind.Notes -> {
-                            ActionCta(
-                                label = if (vm.actionQuery.isBlank()) {
-                                    stringResource(R.string.placeholder_note_body)
-                                } else {
-                                    stringResource(R.string.note_in_app, vm.composeApp!!.name)
-                                },
-                                sublabel = vm.composeApp!!.name,
-                                color = vm.composeApp!!.color,
-                                enabled = vm.actionQuery.isNotBlank(),
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        vm.composeApp != null && vm.composeKind == ActionAppKind.Contacts -> {
-                            ActionCta(
-                                label = if (vm.actionQuery.isBlank()) {
-                                    stringResource(R.string.action_box_add_contact_empty)
-                                } else {
-                                    stringResource(R.string.add_contact_in_app, vm.composeApp!!.name)
-                                },
-                                sublabel = vm.composeApp!!.name,
-                                color = vm.composeApp!!.color,
-                                enabled = vm.actionQuery.isNotBlank(),
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        vm.composeApp != null && vm.composeKind == ActionAppKind.Ai -> {
-                            ActionCta(
-                                label = if (vm.actionQuery.isBlank()) {
-                                    stringResource(R.string.open_ai_app, vm.composeApp!!.name)
-                                } else {
-                                    stringResource(R.string.ask_ai_app, vm.composeApp!!.name)
-                                },
-                                sublabel = vm.actionQuery.ifBlank { stringResource(R.string.type_ai_prompt) },
-                                color = vm.composeApp!!.color,
-                                enabled = true,
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        vm.composeKind == ActionAppKind.Translator -> {
-                            TranslateStep(vm, ActionCommand.Translate(vm.actionQuery))
-                        }
-                        vm.composeApp != null && vm.composeContact != null -> {
-                            ActionCta(
-                                label = if (vm.actionQuery.isBlank()) {
-                                    stringResource(R.string.type_your_message)
-                                } else {
-                                    stringResource(R.string.send_to_contact, vm.composeContact!!.name)
-                                },
-                                sublabel = stringResource(R.string.via_app_opens, vm.composeApp!!.name),
-                                color = vm.composeApp!!.color,
-                                enabled = vm.actionQuery.isNotBlank(),
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        vm.composeContact != null && vm.composeApp == null &&
-                            (vm.contactLookupActive || cmd is ActionCommand.ContactLookup) -> {
-                            ContactActionAppsStep(vm)
-                        }
-                        vm.composeApp != null && (
-                            vm.composeKind == ActionAppKind.Messaging ||
-                                vm.composeKind == ActionAppKind.Email ||
-                                vm.composeKind == ActionAppKind.VoiceCall ||
-                                vm.composeKind == ActionAppKind.VideoCall
-                            ) -> {
-                            if (vm.composeKind == ActionAppKind.VoiceCall || vm.composeKind == ActionAppKind.VideoCall) {
-                                val video = vm.composeKind == ActionAppKind.VideoCall
-                                CallOrVideoStep(
-                                    vm = vm,
-                                    query = vm.callContactQuery.ifBlank {
-                                        when (val c = cmd) {
-                                            is ActionCommand.Call -> c.query
-                                            is ActionCommand.VideoCall -> c.query
-                                            else -> ""
-                                        }
-                                    },
-                                    video = video,
-                                    requestContacts = requestContacts,
-                                )
-                            } else {
-                                ContactStep(vm = vm, requestContacts = requestContacts)
-                            }
-                        }
-                        vm.composeApp == null &&
-                            (vm.composeKind == ActionAppKind.Messaging ||
-                                vm.composeKind == ActionAppKind.Email) &&
-                            !symbolFilter -> {
-                            AppViaList(
-                                stringResource(R.string.at_via),
-                                vm.installedForAt(vm.actionQuery),
-                                vm.systemDefaultPackage(ActionAppKind.Messaging)
-                                    ?: vm.systemDefaultPackage(ActionAppKind.Email),
-                            ) {
-                                vm.pickAtApp(it)
-                            }
-                        }
-                        vm.composeApp == null && vm.composeKind == ActionAppKind.Social && !symbolFilter -> {
-                            AppViaList(
-                                stringResource(R.string.post_via),
-                                vm.installedFor(ActionAppKind.Social, vm.actionQuery),
-                                vm.systemDefaultPackage(ActionAppKind.Social),
-                            ) {
-                                vm.pickApp(ActionAppKind.Social, it)
-                            }
-                        }
-                        vm.composeApp == null &&
-                            (vm.composeKind == ActionAppKind.VoiceCall ||
-                                vm.composeKind == ActionAppKind.VideoCall) &&
-                            !symbolFilter -> {
-                            CallOrVideoStep(
-                                vm = vm,
-                                query = vm.callContactQuery.ifBlank { vm.actionQuery },
-                                video = vm.composeKind == ActionAppKind.VideoCall,
-                                requestContacts = requestContacts,
-                            )
-                        }
-                        vm.composeApp == null && vm.composeKind == ActionAppKind.Ai && !symbolFilter -> {
-                            AppViaList(
-                                stringResource(R.string.ask_ai_via),
-                                vm.installedFor(ActionAppKind.Ai, ""),
-                                vm.systemDefaultPackage(ActionAppKind.Ai),
-                            ) {
-                                vm.askAi(it, vm.actionQuery)
-                            }
-                        }
-                        cmd is ActionCommand.ContactLookup -> {
-                            ContactLookupStep(vm, requestContacts)
-                        }
-                        cmd is ActionCommand.ChatPick -> {
-                            val atDefault = vm.systemDefaultPackage(ActionAppKind.Messaging)
-                                ?: vm.systemDefaultPackage(ActionAppKind.Email)
-                            if (symbolFilter) {
-                                SymbolFilterList(
-                                    vm = vm,
-                                    title = stringResource(R.string.at_via),
-                                    apps = vm.installedForAt(cmd.filter),
-                                    kind = ActionAppKind.Messaging,
-                                    defaultPackage = atDefault,
-                                )
-                            } else {
-                                AppViaList(
-                                    stringResource(R.string.at_via),
-                                    vm.installedForAt(cmd.filter),
-                                    atDefault,
-                                ) {
-                                    vm.pickAtApp(it)
-                                }
-                            }
-                        }
-                        cmd is ActionCommand.AiAsk -> {
-                            if (symbolFilter) {
-                                val apps = vm.installedFor(ActionAppKind.Ai, cmd.prompt)
-                                if (apps.isEmpty()) {
-                                    Text(
-                                        stringResource(R.string.no_ai_assistants),
-                                        color = LocalMadTheme.current.colors.muted,
-                                        fontSize = 13.sp,
-                                    )
-                                } else {
-                                    SymbolFilterList(
-                                        vm = vm,
-                                        title = stringResource(R.string.ask_ai_via),
-                                        apps = apps,
-                                        kind = ActionAppKind.Ai,
-                                        defaultPackage = vm.systemDefaultPackage(ActionAppKind.Ai),
-                                    )
-                                }
-                            } else {
-                                val apps = vm.installedFor(ActionAppKind.Ai, "")
-                                when {
-                                    apps.isEmpty() -> {
-                                        Text(
-                                            stringResource(R.string.no_ai_assistants),
-                                            color = LocalMadTheme.current.colors.muted,
-                                            fontSize = 13.sp,
-                                        )
-                                    }
-                                    apps.size == 1 -> {
-                                        val app = apps.first()
-                                        ActionCta(
-                                            label = if (cmd.prompt.isBlank() && vm.actionQuery.isBlank()) {
-                                                stringResource(R.string.open_ai_app, app.name)
-                                            } else {
-                                                stringResource(R.string.ask_ai_app, app.name)
-                                            },
-                                            sublabel = vm.actionQuery.ifBlank { cmd.prompt }
-                                                .ifBlank { stringResource(R.string.type_ai_prompt) },
-                                            color = app.color,
-                                            enabled = true,
-                                            onClick = { vm.askAi(app, vm.actionQuery.ifBlank { cmd.prompt }) },
-                                        )
-                                    }
-                                    else -> {
-                                        if (cmd.prompt.isNotBlank()) {
-                                            Text(
-                                                stringResource(R.string.ai_prompt_preview, cmd.prompt),
-                                                color = LocalMadTheme.current.colors.muted,
-                                                fontSize = 12.sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                        AppViaList(
-                                            stringResource(R.string.ask_ai_via),
-                                            apps,
-                                            vm.systemDefaultPackage(ActionAppKind.Ai),
-                                        ) {
-                                            vm.askAi(it, vm.actionQuery.ifBlank { cmd.prompt })
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        cmd is ActionCommand.PostPick -> {
-                            if (symbolFilter) {
-                                SymbolFilterList(
-                                    vm = vm,
-                                    title = stringResource(R.string.post_via),
-                                    apps = vm.installedFor(ActionAppKind.Social, cmd.filter),
-                                    kind = ActionAppKind.Social,
-                                    defaultPackage = vm.systemDefaultPackage(ActionAppKind.Social),
-                                )
-                            } else {
-                                AppViaList(
-                                    stringResource(R.string.post_via),
-                                    vm.installedFor(ActionAppKind.Social, cmd.filter),
-                                    vm.systemDefaultPackage(ActionAppKind.Social),
-                                ) {
-                                    vm.pickApp(ActionAppKind.Social, it)
-                                }
-                            }
-                        }
-                        cmd is ActionCommand.Navigate -> {
-                            AppViaList(
-                                title = if (cmd.destination.isBlank()) stringResource(R.string.navigate_section_title) else stringResource(R.string.navigate_to_destination, cmd.destination.uppercase()),
-                                apps = vm.installedFor(ActionAppKind.Nav, ""),
-                                defaultPackage = vm.systemDefaultPackage(ActionAppKind.Nav),
-                            ) { vm.navigateWith(it, cmd.destination) }
-                        }
-                        cmd is ActionCommand.Call -> CallStep(vm, cmd, requestContacts)
-                        cmd is ActionCommand.VideoCall -> VideoCallStep(vm, cmd, requestContacts)
-                        cmd is ActionCommand.Reminder -> {
-                            ActionCta(
-                                label = stringResource(R.string.add_reminder),
-                                sublabel = cmd.text.trim().ifBlank { stringResource(R.string.placeholder_reminder) },
-                                color = LocalMadTheme.current.colors.accent,
-                                enabled = true,
-                                onClick = { vm.saveReminder(cmd.text) },
-                            )
-                        }
-                        cmd is ActionCommand.Note -> {
-                            ActionCta(
-                                label = if (cmd.floating) stringResource(R.string.create_floating_note) else stringResource(R.string.create_note),
-                                sublabel = cmd.text.ifBlank { stringResource(R.string.note_press_enter) },
-                                color = LocalMadTheme.current.colors.yellow,
-                                enabled = true,
-                                onClick = { vm.saveNote(cmd.text, cmd.floating) },
-                            )
-                        }
-                        cmd is ActionCommand.NotePick -> {
-                            AppViaList(
-                                stringResource(R.string.note_via),
-                                vm.installedFor(ActionAppKind.Notes, ""),
-                                vm.systemDefaultPackage(ActionAppKind.Notes),
-                            ) {
-                                vm.pickNotesApp(it, vm.actionQuery)
-                            }
-                        }
-                        cmd is ActionCommand.AddContact -> {
-                            AppViaList(
-                                stringResource(R.string.action_box_add_contact_via),
-                                vm.installedFor(ActionAppKind.Contacts, ""),
-                                vm.systemDefaultPackage(ActionAppKind.Contacts),
-                            ) {
-                                vm.pickAddContactApp(it, cmd.details.ifBlank { vm.actionQuery })
-                            }
-                        }
-                        cmd is ActionCommand.Translate -> TranslateStep(vm, cmd)
-                        cmd is ActionCommand.Schedule -> ScheduleStep(vm, cmd.activity)
-                        cmd is ActionCommand.Calc -> CalcResultCard(
-                            result = cmd.result,
-                            ddg = vm.instantAnswer?.takeIf {
-                                it.fromDuckDuckGo && vm.appearanceSettings.instantAnswerCardsEnabled
-                            },
-                            onEquals = { vm.evaluateCalc() },
-                        )
-                        cmd is ActionCommand.OpenApp -> {
-                            val app = vm.apps.firstOrNull { it.packageName == cmd.packageName }
-                            ActionCta(
-                                label = stringResource(R.string.action_box_open_app, app?.label ?: cmd.packageName),
-                                sublabel = cmd.payload.ifBlank { app?.label ?: cmd.packageName },
-                                color = LocalMadTheme.current.colors.primary,
-                                enabled = true,
-                                onClick = { vm.runUserShortcut(cmd.packageName, cmd.payload) },
-                            )
-                        }
-                        cmd is ActionCommand.OpenCommonApp -> {
-                            val shortcut = CommonAppShortcuts.byId(cmd.shortcutId)
-                            val label = shortcut?.label ?: cmd.shortcutId
-                            ActionCta(
-                                label = stringResource(R.string.action_box_common_open, label),
-                                sublabel = if (cmd.payload.isBlank()) {
-                                    stringResource(R.string.action_box_common_open_sub)
-                                } else {
-                                    cmd.payload
-                                },
-                                color = LocalMadTheme.current.colors.primary,
-                                enabled = true,
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        cmd is ActionCommand.QuickCombo -> {
-                            val app = vm.apps.firstOrNull { it.packageName == cmd.packageName }
-                            val appLabel = app?.label ?: cmd.packageName
-                            val (label, sub) = when {
-                                cmd.combo == UserShortcutCombo.SOCIAL ->
-                                    stringResource(R.string.action_box_combo_opens_social, appLabel) to appLabel
-                                cmd.hasContact && cmd.combo == UserShortcutCombo.CHAT ->
-                                    stringResource(R.string.action_box_combo_opens_chat, appLabel, cmd.contactName.ifBlank { cmd.contactPhone }) to
-                                        cmd.contactName.ifBlank { cmd.contactPhone }
-                                cmd.hasContact ->
-                                    stringResource(R.string.action_box_combo_opens_call, appLabel, cmd.contactName.ifBlank { cmd.contactPhone }) to
-                                        cmd.contactName.ifBlank { cmd.contactPhone }
-                                else ->
-                                    stringResource(R.string.action_box_combo_pick_contact, appLabel) to appLabel
-                            }
-                            ActionCta(
-                                label = label,
-                                sublabel = sub,
-                                color = LocalMadTheme.current.colors.primary,
-                                enabled = true,
-                                onClick = { vm.runQuickCombo(cmd) },
-                            )
-                        }
-                        cmd is ActionCommand.Emergency -> {
-                            ActionCta(
-                                label = stringResource(R.string.call_emergency),
-                                sublabel = stringResource(R.string.emergency_confirm),
-                                color = LocalMadTheme.current.colors.red,
-                                onClick = { vm.confirmEmergency() },
-                            )
-                        }
-                        cmd is ActionCommand.SystemSettings -> {
-                            ActionCta(stringResource(R.string.open_system_settings), stringResource(R.string.android_settings), LocalMadTheme.current.colors.primary, onClick = { vm.runPrimaryAction() })
-                        }
-                        cmd is ActionCommand.LauncherSettings -> {
-                            if (vm.independentActionBox) {
-                                ActionCta(
-                                    stringResource(R.string.action_box_settings),
-                                    stringResource(R.string.action_box_commands_hub_sub),
-                                    LocalMadTheme.current.colors.primary,
-                                    onClick = { vm.runPrimaryAction() },
-                                )
-                                ActionCta(
-                                    stringResource(R.string.permissions_setup),
-                                    stringResource(R.string.settings_hub_permissions_subtitle),
-                                    LocalMadTheme.current.colors.accent,
-                                    onClick = { vm.openSetup() },
-                                )
-                            } else {
-                                ActionCta(stringResource(R.string.open_launcher_settings), stringResource(R.string.themes_icons_gestures), LocalMadTheme.current.colors.primary, onClick = { vm.runPrimaryAction() })
-                                ActionCta(stringResource(R.string.permissions_setup), stringResource(R.string.home_overlays_notif_access), LocalMadTheme.current.colors.accent, onClick = { vm.openSetup() })
-                            }
-                        }
-                        cmd is ActionCommand.ActionBoxSettings -> {
-                            ActionCta(
-                                stringResource(R.string.action_box_settings),
-                                stringResource(R.string.help_action_box_settings_desc),
-                                LocalMadTheme.current.colors.primary,
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        cmd is ActionCommand.UpdateApps -> {
-                            ActionCta(
-                                stringResource(R.string.action_box_open_updates),
-                                stringResource(R.string.action_box_open_updates_sub),
-                                LocalMadTheme.current.colors.primary,
-                                onClick = { vm.runPrimaryAction() },
-                            )
-                        }
-                        plainSearch && vm.searchScope == null && vm.actionQuery.isNotBlank() -> {
-                            QuickSearchBody(vm)
-                        }
-                    }
-                }
+                contactsPermission.launch(Manifest.permission.READ_CONTACTS)
             }
+        }
+        val inputField: @Composable () -> Unit = {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { translationY = fieldDragY },
+            ) {
 
+        val fieldRadius = if (!styled) 12.dp else when (look) {
+            MadLookId.MAD -> 16.dp
+            MadLookId.PAPER -> 16.dp
+            MadLookId.GLASS -> 22.dp
+            MadLookId.SIGNAL -> 4.dp
+            MadLookId.INK -> 0.dp
+            MadLookId.SHELF -> 14.dp
+            MadLookId.BLOOM -> 28.dp
+            MadLookId.BIT_8, MadLookId.BIT_16, MadLookId.ARMOUR -> 0.dp
+            MadLookId.EINK -> 2.dp
+            MadLookId.BIT_32 -> 2.dp
+            MadLookId.BIT_64 -> 24.dp
+        }
+        val fieldShape = if (look == MadLookId.MAD) RoundedCornerShape(50) else RoundedCornerShape(fieldRadius)
+        val fieldFill = pill.copy(alpha = 0.18f)
+        val fieldBorder = vm.displayAppearance.actionBoxPillBorderColor.copy(alpha = 0.85f)
+        val fieldBorderWidth = when {
+            styled && look == MadLookId.ARMOUR -> 2.dp
+            styled && look == MadLookId.BIT_8 -> 4.dp
+            styled && look == MadLookId.BIT_16 -> 3.dp
+            styled && look == MadLookId.BIT_32 -> 2.dp
+            styled && look == MadLookId.BIT_64 -> 0.dp
+            styled && look == MadLookId.MAD -> 2.dp
+            styled && look == MadLookId.SIGNAL -> 1.5.dp
+            styled && look == MadLookId.INK -> 0.dp
+            else -> 1.5.dp
+        }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .wrapContentHeight()
                 .defaultMinSize(minHeight = fieldMinHeight)
-                .clip(RoundedCornerShape(12.dp))
-                .border(1.5.dp, pill.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-                .background(pill.copy(alpha = 0.18f))
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .clip(fieldShape)
+                .background(fieldFill)
+                .then(
+                    if (fieldBorderWidth > 0.dp && fieldBorder.alpha > 0.01f) {
+                        Modifier.border(fieldBorderWidth, fieldBorder, fieldShape)
+                    } else {
+                        Modifier.drawBehind {
+                            drawLine(
+                                color = c.fg.copy(alpha = 0.35f),
+                                start = androidx.compose.ui.geometry.Offset(0f, size.height - 1f),
+                                end = androidx.compose.ui.geometry.Offset(size.width, size.height - 1f),
+                                strokeWidth = 1f,
+                            )
+                        }
+                    },
+                )
+                .padding(
+                    start = if (look == MadLookId.MAD) 14.dp else 10.dp,
+                    end = if (look == MadLookId.MAD) 4.dp else 10.dp,
+                    top = if (look == MadLookId.MAD) 4.dp else 8.dp,
+                    bottom = if (look == MadLookId.MAD) 4.dp else 8.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val tools: @Composable (Boolean, Boolean) -> Unit = { mic, rest ->
@@ -839,7 +548,67 @@ fun ActionBox(
                 ActionBoxButtonsId.SPLIT -> tools(true, false)
                 ActionBoxButtonsId.TRAILING -> Unit
             }
-            Icon(leading, contentDescription = null, tint = accent, modifier = Modifier.size((20f * pillScale).dp))
+            if (!menuOnRight && !vm.isolatedAppSearch && look != MadLookId.MAD) menuButton()
+            val scope = vm.searchScope
+            val bang = vm.bangScope
+            if (scope != null) {
+                val picked = vm.searchPick?.let { BangList.languageName(it) } ?: vm.scopeChipLabel()
+                Row(
+                    modifier = Modifier
+                        .clip(lookCorner())
+                        .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.16f))
+                        .clickable(enabled = !vm.isolatedAppSearch) { vm.clearSearchTarget() }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AppIcon(
+                        scope.app.icon,
+                        scope.app.label,
+                        (18f * pillScale).dp,
+                        4.dp,
+                        packageName = scope.app.packageName,
+                    )
+                    Text(
+                        picked,
+                        color = accent,
+                        fontSize = (13f * fontScale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 4.dp),
+                    )
+                }
+            } else if (bang != null) {
+                val picked = if (BangList.isLanguageEdition(bang) || BangList.languageCaption(bang) != null) {
+                    BangList.languageName(bang)
+                } else {
+                    bang.name
+                }
+                Text(
+                    picked,
+                    color = accent,
+                    fontSize = (14f * fontScale).sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .clip(lookCorner())
+                        .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.16f))
+                        .clickable { vm.clearSearchTarget() }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            } else {
+                Icon(leading, contentDescription = null, tint = if (look == MadLookId.MAD) c.fg else accent, modifier = Modifier.size((22f * pillScale).dp))
+                if (look == MadLookId.MAD) {
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        Modifier
+                            .width(1.dp)
+                            .height(22.dp)
+                            .background(c.fg.copy(alpha = 0.85f)),
+                    )
+                }
+            }
             Spacer(Modifier.width(8.dp))
             BasicTextField(
                 value = vm.actionQuery,
@@ -848,7 +617,11 @@ fun ActionBox(
                 maxLines = 1,
                 textStyle = fieldStyle,
                 cursorBrush = SolidColor(accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardOptions = KeyboardOptions(
+                    autoCorrect = false,
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+                    imeAction = ImeAction.Search,
+                ),
                 keyboardActions = KeyboardActions(
                     onGo = { vm.runPrimaryAction() },
                     onDone = { vm.runPrimaryAction() },
@@ -872,18 +645,30 @@ fun ActionBox(
                 decorationBox = { inner ->
                     Box {
                         if (vm.actionQuery.isEmpty()) {
-                            Text(
-                                placeholder(vm, cmd),
-                                style = placeholderStyle,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (look == MadLookId.MAD && scope == null && bang == null) {
+                                MadWordmark(c.fg)
+                            } else {
+                                Text(
+                                    placeholder(vm, cmd),
+                                    style = placeholderStyle,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         inner()
                     }
                 },
             )
-            when (buttonPlacement) {
+            if (menuOnRight && !vm.isolatedAppSearch && look != MadLookId.MAD) menuButton()
+            if (look == MadLookId.MAD) {
+                if (vm.actionQuery.isNotEmpty()) {
+                    IconButton(onClick = { vm.onQueryChange("") }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.action_clear), tint = c.fg.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                    }
+                }
+                MadGoButton(c.primary) { vm.runPrimaryAction() }
+            } else when (buttonPlacement) {
                 ActionBoxButtonsId.TRAILING -> tools(true, true)
                 ActionBoxButtonsId.SPLIT -> tools(false, true)
                 ActionBoxButtonsId.LEADING -> Unit
@@ -893,6 +678,158 @@ fun ActionBox(
             Spacer(Modifier.height(8.dp))
             CalcKeypad(onKey = vm::typeCalcKey)
         }
+            }
+        }
+        if (fieldOnTop) inputField()
+        if (showResultsMenu) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                ActionBoxResultsSlot(expanded = expanded, fromTop = fieldOnTop) {
+                    ActionBoxMenu(
+                        vm,
+                        expandedMaxHeight,
+                        look = if (styled) look else null,
+                        modifier = Modifier
+                            .padding(
+                                top = if (fieldOnTop) 10.dp else 0.dp,
+                                bottom = if (fieldOnTop) 0.dp else 10.dp,
+                            )
+                            .fillMaxHeight(),
+                    )
+                }
+            }
+        }
+        if (!fieldOnTop) inputField()
+    }
+    }
+}
+
+@Composable
+private fun ActionBoxResultsSlot(
+    expanded: Boolean,
+    fromTop: Boolean,
+    content: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = expanded,
+        modifier = Modifier.fillMaxSize(),
+        enter = fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
+            expandVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                expandFrom = if (fromTop) Alignment.Top else Alignment.Bottom,
+            ),
+        exit = fadeOut(spring(stiffness = Spring.StiffnessMedium)) +
+            shrinkVertically(shrinkTowards = if (fromTop) Alignment.Top else Alignment.Bottom),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun MadWordmark(ink: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("MAD", color = ink, fontWeight = FontWeight.Black, fontSize = 22.sp)
+        Text("!", color = Color(0xFFFF5C00), fontWeight = FontWeight.Black, fontSize = 22.sp)
+        Text(
+            "Launcher",
+            color = Color(0xFFD8D8D8),
+            fontStyle = FontStyle.Italic,
+            fontWeight = FontWeight.Medium,
+            fontSize = 20.sp,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+}
+
+@Composable
+private fun MadGoButton(color: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .padding(vertical = 2.dp)
+            .height(40.dp)
+            .width(56.dp)
+            .clip(RoundedCornerShape(50))
+            .background(color)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(16.dp)) {
+            val path = Path().apply {
+                moveTo(size.width * 0.22f, size.height * 0.12f)
+                lineTo(size.width * 0.88f, size.height * 0.5f)
+                lineTo(size.width * 0.22f, size.height * 0.88f)
+                close()
+            }
+            drawPath(path, Color.White)
+        }
+    }
+}
+
+@Composable
+private fun WindowsSearchBody(vm: LauncherViewModel) {
+    val q = vm.actionQuery.trim()
+    val c = LocalMadTheme.current.colors
+    if (q.isEmpty()) {
+        val recent = vm.recents.take(6)
+        if (recent.isEmpty()) {
+            Text(
+                stringResource(R.string.action_box_search_hint),
+                color = c.muted,
+                fontSize = 13.sp,
+            )
+            return
+        }
+        Text(
+            stringResource(R.string.search_recent),
+            color = c.muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+        )
+        recent.forEach { app ->
+            SearchLaunchAppChip(vm, app)
+        }
+        return
+    }
+    val apps = vm.searchApps(q)
+    if (apps.isNotEmpty()) {
+        Text(
+            stringResource(R.string.apps_section),
+            color = c.muted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp,
+        )
+        apps.forEach { app ->
+            SearchLaunchAppChip(vm, app)
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(lookCorner())
+            .background(c.bg)
+            .border(1.dp, c.border, lookCorner())
+            .clickable { vm.searchWeb(q) }
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Outlined.Language, contentDescription = null, tint = c.muted, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(R.string.search_web_for, q),
+            color = c.fg,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -914,7 +851,7 @@ private fun QuickSearchBody(vm: LauncherViewModel) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.12f))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -934,9 +871,9 @@ private fun QuickSearchBody(vm: LauncherViewModel) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(lookCorner())
                 .background(c.primary.copy(alpha = 0.12f))
-                .border(1.dp, c.primary.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                .border(1.dp, c.primary.copy(alpha = 0.35f), lookCorner())
                 .clickable {
                     when {
                         currency != null -> vm.pinCurrency()
@@ -958,12 +895,23 @@ private fun QuickSearchBody(vm: LauncherViewModel) {
             if (answer.heading.isNotBlank() && !answer.heading.equals(answer.text, ignoreCase = true)) {
                 Text(answer.heading, color = c.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
+            val expanded = remember(answer.text) { mutableStateOf(false) }
+            val long = answer.text.length > 96
             Text(
-                answer.text,
+                if (expanded.value || !long) answer.text else answer.text.take(96).trimEnd() + "…",
                 color = c.fg,
                 fontSize = if (answer.continueValue != null) 22.sp else 13.sp,
                 fontWeight = if (answer.continueValue != null) FontWeight.Bold else FontWeight.Normal,
             )
+            if (long) {
+                Text(
+                    stringResource(if (expanded.value) R.string.instant_answer_less else R.string.instant_answer_more),
+                    color = c.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { expanded.value = !expanded.value },
+                )
+            }
             Text(answer.source, color = c.muted, fontSize = 11.sp)
             val canPinCurrency = currency != null && (
                 vm.boxedConversions.size < 3 || vm.boxedConversions.any { it.code == currency.to }
@@ -993,9 +941,9 @@ private fun QuickSearchBody(vm: LauncherViewModel) {
     if (complete != null && !complete.equals(q, ignoreCase = true)) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(lookCorner())
                 .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.12f))
-                .border(1.dp, LocalMadTheme.current.colors.primary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                .border(1.dp, LocalMadTheme.current.colors.primary.copy(alpha = 0.35f), lookCorner())
                 .clickable { vm.onQueryChange(complete) }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1021,15 +969,14 @@ private fun QuickSearchBody(vm: LauncherViewModel) {
 
     val mine = vm.matchingCustomBangs(q)
     if (mine.isNotEmpty()) {
-        Text(stringResource(R.string.action_box_bang_add_title), color = LocalMadTheme.current.colors.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
         mine.forEach { bang ->
             val query = q.trim().removePrefix("!").trim().substringAfter(' ', "").trim()
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.bg)
-                    .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(12.dp))
+                    .border(1.dp, LocalMadTheme.current.colors.border, lookCorner())
                     .clickable {
                         if (query.isBlank()) vm.onQueryChange("!${bang.phrase} ")
                         else vm.runCustomBang(bang, query)
@@ -1063,9 +1010,9 @@ private fun QuickSearchBody(vm: LauncherViewModel) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.bg)
-                    .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(12.dp))
+                    .border(1.dp, LocalMadTheme.current.colors.border, lookCorner())
                     .clickable {
                         if (query.isBlank()) vm.onQueryChange("!${entry.trigger} ")
                         else vm.runCatalogBang(entry, query)
@@ -1088,9 +1035,9 @@ private fun QuickSearchBody(vm: LauncherViewModel) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.bg)
-                    .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(12.dp))
+                    .border(1.dp, LocalMadTheme.current.colors.border, lookCorner())
                     .clickable {
                         if (query.isBlank()) vm.onQueryChange("!${def.keywords.first()} ")
                         else vm.runWebBang(def, query)
@@ -1117,9 +1064,9 @@ private fun QuickSearchBody(vm: LauncherViewModel) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(LocalMadTheme.current.colors.bg)
-            .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(12.dp))
+            .border(1.dp, LocalMadTheme.current.colors.border, lookCorner())
             .clickable { vm.runPrimaryAction() }
             .focusProperties { canFocus = false }
             .padding(12.dp),
@@ -1153,9 +1100,9 @@ private fun BangPlusBody(vm: LauncherViewModel, plus: PlusQuery) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(lookCorner())
                 .background(c.bg)
-                .border(1.dp, c.border, RoundedCornerShape(12.dp))
+                .border(1.dp, c.border, lookCorner())
                 .clickable {
                     if (plus.query.isBlank()) vm.onQueryChange("!+${app.label} ")
                     else vm.runAdHocAppSearch(app, plus.query)
@@ -1163,23 +1110,25 @@ private fun BangPlusBody(vm: LauncherViewModel, plus: PlusQuery) {
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppIcon(app.icon, app.label, 22.dp, 6.dp)
+            AppIcon(app.icon, app.label, 22.dp, 6.dp, packageName = app.packageName)
             Spacer(Modifier.width(8.dp))
             Text(app.label, color = c.fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(c.primary.copy(alpha = 0.12f))
-            .clickable { vm.startBangFromPlus(plus.appWord) }
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Outlined.Add, contentDescription = null, tint = c.primary, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.action_box_bang_open_settings), color = c.fg, fontSize = 13.sp)
+    if (vm.appearanceSettings.showAdvanced) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(lookCorner())
+                .background(c.primary.copy(alpha = 0.12f))
+                .clickable { vm.startBangFromPlus(plus.appWord) }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = null, tint = c.primary, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.action_box_bang_open_settings), color = c.fg, fontSize = 13.sp)
+        }
     }
 }
 
@@ -1189,9 +1138,9 @@ private fun SearchLaunchAppChip(vm: LauncherViewModel, app: LaunchableApp) {
     var coords by remember(app.id) { mutableStateOf<LayoutCoordinates?>(null) }
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(c.bg)
-            .border(1.dp, c.border, RoundedCornerShape(12.dp))
+            .border(1.dp, c.border, lookCorner())
             .appLongPress(
                 key = "actionbox/${app.id}",
                 coordinates = coords,
@@ -1200,14 +1149,16 @@ private fun SearchLaunchAppChip(vm: LauncherViewModel, app: LaunchableApp) {
                     vm.launchApp(app)
                     vm.closeActionBox()
                 },
+                onMenu = { vm.showIconMenu(app, "actionbox") },
                 onHoldStart = { vm.beginAppHold(app, "actionbox") },
+                allowDrag = false,
                 onMove = { x, y, moved -> vm.updateHoldPointer(x, y, moved) },
                 onHoldEnd = { vm.endAppHold() },
             )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(app.icon, app.label, 22.dp, 6.dp)
+        AppIcon(app.icon, app.label, 22.dp, 6.dp, packageName = app.packageName)
         Spacer(Modifier.width(8.dp))
         Text(app.label, color = c.fg, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -1226,9 +1177,9 @@ private fun CalcResultCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(lookCorner())
             .background(c.primary.copy(alpha = 0.14f))
-            .border(1.dp, c.primary.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .border(1.dp, c.primary.copy(alpha = 0.35f), lookCorner())
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -1258,7 +1209,7 @@ private fun CalcResultCard(
         Row(
             modifier = Modifier
                 .padding(top = 6.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(lookCorner())
                 .background(c.primary.copy(alpha = 0.22f))
                 .clickable(onClick = onEquals)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1304,7 +1255,7 @@ private fun CalcKeypad(onKey: (String) -> Unit) {
                         modifier = Modifier
                             .weight(if (equals) 3f else 1f)
                             .height(42.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(lookCorner())
                             .background(
                                 when {
                                     equals -> c.primary.copy(alpha = 0.38f)
@@ -1370,7 +1321,7 @@ private fun ComposeBanner(vm: LauncherViewModel) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.14f))
                     .padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1408,12 +1359,12 @@ private fun ComposeBanner(vm: LauncherViewModel) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .background(app.color.copy(alpha = 0.16f))
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(app.icon, app.name, 22.dp, 6.dp)
+        AppIcon(app.icon, app.name, 22.dp, 6.dp, packageName = app.packageName)
         Spacer(Modifier.width(8.dp))
         Text(label, color = LocalMadTheme.current.colors.fg, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
         Text(stringResource(R.string.compose_clear), color = LocalMadTheme.current.colors.muted, fontSize = 12.sp, modifier = Modifier.clickable { vm.clearCompose() })
@@ -1455,9 +1406,9 @@ private fun TranslateStep(vm: LauncherViewModel, @Suppress("UNUSED_PARAMETER") c
     if (!composeMode && complete != null && !complete.equals(q, ignoreCase = true)) {
         Row(
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
+                .clip(lookCorner())
                 .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.12f))
-                .border(1.dp, LocalMadTheme.current.colors.primary.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                .border(1.dp, LocalMadTheme.current.colors.primary.copy(alpha = 0.35f), lookCorner())
                 .clickable { vm.onQueryChange(complete) }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1479,7 +1430,7 @@ private fun TranslateStep(vm: LauncherViewModel, @Suppress("UNUSED_PARAMETER") c
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.12f))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1505,7 +1456,7 @@ private fun TranslateStep(vm: LauncherViewModel, @Suppress("UNUSED_PARAMETER") c
                 fontWeight = if (preview.isNullOrBlank()) FontWeight.Normal else FontWeight.Medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.12f))
                     .clickable(enabled = !preview.isNullOrBlank()) { vm.copyTranslatePreview() }
                     .padding(12.dp),
@@ -1515,7 +1466,7 @@ private fun TranslateStep(vm: LauncherViewModel, @Suppress("UNUSED_PARAMETER") c
         if (roomForAnother && parsed.toCode != null) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.22f))
                     .clickable { vm.pinTranslation() }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -1557,7 +1508,7 @@ private fun TranslateStep(vm: LauncherViewModel, @Suppress("UNUSED_PARAMETER") c
                 }
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(lookCorner())
                         .background(
                             if (selected) LocalMadTheme.current.colors.primary.copy(alpha = 0.18f)
                             else LocalMadTheme.current.colors.bg,
@@ -1566,7 +1517,7 @@ private fun TranslateStep(vm: LauncherViewModel, @Suppress("UNUSED_PARAMETER") c
                             1.dp,
                             if (selected) LocalMadTheme.current.colors.primary.copy(alpha = 0.5f)
                             else LocalMadTheme.current.colors.border,
-                            RoundedCornerShape(12.dp),
+                            lookCorner(),
                         )
                         .clickable { vm.applyTranslateLanguage(lang) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1637,10 +1588,39 @@ private fun ContactLookupStep(
 }
 
 @Composable
-private fun ContactActionAppsStep(vm: LauncherViewModel) {
+internal fun ContactActionAppsStep(vm: LauncherViewModel) {
+    val c = LocalMadTheme.current.colors
+    val kind = vm.composeKind
+    if (kind == null) {
+        Text(
+            stringResource(R.string.contact_lookup_pick_kind, vm.composeContact?.name.orEmpty()),
+            color = c.fg,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 14.sp,
+        )
+        CreatorLikeRow(stringResource(R.string.contact_lookup_call)) { vm.pickLookupKind(call = true) }
+        CreatorLikeRow(stringResource(R.string.contact_lookup_message)) { vm.pickLookupKind(call = false) }
+        return
+    }
+    if (kind == ActionAppKind.VoiceCall) {
+        val callApps = vm.installedFor(ActionAppKind.VoiceCall, "")
+        if (callApps.isEmpty()) {
+            Text(stringResource(R.string.no_call_apps), color = c.muted, fontSize = 13.sp)
+        } else {
+            AppViaList(
+                stringResource(R.string.contact_lookup_call_via),
+                callApps,
+                vm.systemDefaultPackage(ActionAppKind.VoiceCall),
+            ) {
+                vm.pickLookupActionApp(it, call = true)
+            }
+        }
+        return
+    }
     val messageApps = vm.installedForAt("")
-    val callApps = vm.installedFor(ActionAppKind.VoiceCall, "")
-    if (messageApps.isNotEmpty()) {
+    if (messageApps.isEmpty()) {
+        Text(stringResource(R.string.no_messaging_apps), color = c.muted, fontSize = 13.sp)
+    } else {
         AppViaList(
             stringResource(R.string.contact_lookup_message_via),
             messageApps,
@@ -1649,22 +1629,22 @@ private fun ContactActionAppsStep(vm: LauncherViewModel) {
             vm.pickLookupActionApp(it, call = false)
         }
     }
-    if (callApps.isNotEmpty()) {
-        AppViaList(
-            stringResource(R.string.contact_lookup_call_via),
-            callApps,
-            vm.systemDefaultPackage(ActionAppKind.VoiceCall),
-        ) {
-            vm.pickLookupActionApp(it, call = true)
-        }
-    }
-    if (messageApps.isEmpty() && callApps.isEmpty()) {
-        Text(
-            stringResource(R.string.no_call_apps),
-            color = LocalMadTheme.current.colors.muted,
-            fontSize = 13.sp,
-        )
-    }
+}
+
+@Composable
+private fun CreatorLikeRow(label: String, onClick: () -> Unit) {
+    val c = LocalMadTheme.current.colors
+    Text(
+        label,
+        color = c.fg,
+        fontSize = 15.sp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(lookCorner())
+            .background(c.bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+    )
 }
 
 @Composable
@@ -1734,15 +1714,6 @@ private fun CallOrVideoStep(
             AppViaList(title, apps, vm.systemDefaultPackage(kind)) {
                 vm.pickCallApp(kind, it, if (isPhone) "" else query)
             }
-            Text(
-                stringResource(R.string.actionbox_ott_calls_disabled),
-                color = LocalMadTheme.current.colors.muted,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
-                modifier = Modifier
-                    .padding(top = 6.dp)
-                    .clickable { vm.openSettingsRoute(com.madlauncher.ui.settings.SettingsRoute.NOT_WORKING) },
-            )
         }
         return
     }
@@ -1837,7 +1808,7 @@ private fun ContactRow(contact: ContactEntry, color: androidx.compose.ui.graphic
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(LocalMadTheme.current.colors.bg)
             .clickable { onSelect(contact) }
             .padding(12.dp),
@@ -1846,7 +1817,7 @@ private fun ContactRow(contact: ContactEntry, color: androidx.compose.ui.graphic
         Box(
             modifier = Modifier
                 .size(34.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .clip(lookCorner())
                 .background(color.copy(alpha = 0.22f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -1872,7 +1843,7 @@ private fun ScheduleStep(vm: LauncherViewModel, activity: String) {
         cursorBrush = SolidColor(LocalMadTheme.current.colors.accent),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .background(LocalMadTheme.current.colors.bg)
             .padding(12.dp),
         decorationBox = { inner ->
@@ -1888,7 +1859,7 @@ private fun ScheduleStep(vm: LauncherViewModel, activity: String) {
         cursorBrush = SolidColor(LocalMadTheme.current.colors.accent),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .background(LocalMadTheme.current.colors.bg)
             .padding(12.dp),
         decorationBox = { inner ->
@@ -1907,94 +1878,122 @@ private fun ScheduleStep(vm: LauncherViewModel, activity: String) {
 }
 
 @Composable
-private fun placeholder(vm: LauncherViewModel, cmd: ActionCommand): String {
-    if (vm.composeKind == ActionAppKind.Translator) return stringResource(R.string.placeholder_translate_text)
-    if (vm.composeKind == ActionAppKind.Notes) return stringResource(R.string.placeholder_note_body)
-    if (vm.composeKind == ActionAppKind.Ai) return stringResource(R.string.placeholder_ask_ai)
-    if (vm.composeKind == ActionAppKind.Nav) return stringResource(R.string.placeholder_navigate_place)
-    if (vm.composeKind == ActionAppKind.Contacts) return stringResource(R.string.action_box_placeholder_add_contact)
-    if (vm.calcMode) return stringResource(R.string.placeholder_calc)
-    if (vm.composeKind == ActionAppKind.Social) return stringResource(R.string.placeholder_whats_on_mind)
-    if (vm.composeKind == ActionAppKind.Messaging || vm.composeKind == ActionAppKind.Email) {
-        return stringResource(R.string.placeholder_pick_at)
+private fun CommandFolderBody(vm: LauncherViewModel) {
+    val apps = vm.commandFolderApps()
+    if (apps.isEmpty()) {
+        Text(
+            stringResource(R.string.action_box_folder_empty),
+            color = LocalMadTheme.current.colors.muted,
+            fontSize = 13.sp,
+        )
+        return
     }
-    if (vm.composeKind == ActionAppKind.VoiceCall) {
-        return stringResource(R.string.placeholder_search_contacts_or_number)
-    }
-    if (vm.composeKind == ActionAppKind.VideoCall) {
-        return stringResource(R.string.placeholder_video_call)
-    }
-    if (vm.composeContact != null && vm.composeApp == null) {
-        return stringResource(R.string.placeholder_pick_action_app)
-    }
-    if (vm.composeContact != null) return stringResource(R.string.placeholder_message_contact, vm.composeContact!!.name)
-    if (vm.composeApp != null) return stringResource(R.string.placeholder_search_contacts)
-    if (vm.contactLookupActive || cmd is ActionCommand.ContactLookup) {
-        return stringResource(R.string.placeholder_search_contacts)
-    }
-    if (vm.searchScope != null) return stringResource(R.string.placeholder_search_in, vm.searchScope!!.def.displayName)
-    return when (cmd) {
-        is ActionCommand.ChatPick -> stringResource(
-            if (CommandDetector.isSymbolFilter(vm.actionQuery)) {
-                R.string.placeholder_filter_apps
-            } else {
-                R.string.placeholder_pick_at
-            },
-        )
-        is ActionCommand.ContactLookup -> stringResource(R.string.placeholder_search_contacts)
-        is ActionCommand.AiAsk -> stringResource(
-            if (CommandDetector.isSymbolFilter(vm.actionQuery)) {
-                R.string.placeholder_filter_apps
-            } else {
-                R.string.placeholder_ask_ai
-            },
-        )
-        is ActionCommand.PostPick -> stringResource(
-            if (CommandDetector.isSymbolFilter(vm.actionQuery)) {
-                R.string.placeholder_filter_apps
-            } else {
-                R.string.placeholder_pick_social
-            },
-        )
-        is ActionCommand.Call -> stringResource(
-            if (CommandDetector.isSymbolFilter(vm.actionQuery) && !CommandDetector.isPhoneLike(cmd.query)) {
-                R.string.placeholder_filter_apps
-            } else {
-                R.string.placeholder_search_contacts_or_number
-            },
-        )
-        is ActionCommand.VideoCall -> stringResource(
-            if (CommandDetector.isSymbolFilter(vm.actionQuery) && !CommandDetector.isPhoneLike(cmd.query)) {
-                R.string.placeholder_filter_apps
-            } else {
-                R.string.placeholder_video_call
-            },
-        )
-        is ActionCommand.Reminder -> stringResource(R.string.placeholder_reminder)
-        is ActionCommand.Note -> stringResource(R.string.placeholder_note)
-        is ActionCommand.NotePick -> stringResource(R.string.placeholder_note)
-        is ActionCommand.AddContact -> stringResource(R.string.action_box_placeholder_add_contact)
-        is ActionCommand.Translate -> stringResource(R.string.placeholder_translate)
-        is ActionCommand.Schedule -> stringResource(R.string.placeholder_activity)
-        is ActionCommand.Navigate -> stringResource(R.string.placeholder_navigate)
-        is ActionCommand.OpenApp -> stringResource(R.string.action_box_placeholder_open_app)
-        is ActionCommand.OpenCommonApp -> stringResource(
-            R.string.action_box_placeholder_common_app,
-            CommonAppShortcuts.byId(cmd.shortcutId)?.label ?: cmd.shortcutId,
-        )
-        is ActionCommand.QuickCombo -> when {
-            cmd.combo == UserShortcutCombo.SOCIAL -> stringResource(R.string.placeholder_pick_social)
-            cmd.hasContact && cmd.combo == UserShortcutCombo.CHAT ->
-                stringResource(R.string.placeholder_message_contact, cmd.contactName.ifBlank { cmd.contactPhone })
-            else -> stringResource(R.string.placeholder_search_contacts)
+    AppViaList(
+        title = stringResource(vm.commandFolderTitleRes()),
+        apps = apps,
+        defaultPackage = vm.commandFolderDefaultPackage(),
+        onSelect = { vm.pickCommandFolderApp(it) },
+    )
+}
+
+internal data class ChoiceTile(
+    val label: String,
+    val sub: String,
+    val color: Color,
+)
+
+@Composable
+internal fun ChoiceTileGrid(tiles: List<ChoiceTile>, onClick: ((Int) -> Unit)?) {
+    val muted = LocalMadTheme.current.colors.muted
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        tiles.chunked(2).forEachIndexed { rowIndex, row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEachIndexed { col, tile ->
+                    val index = rowIndex * 2 + col
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(lookCorner())
+                            .background(tile.color.copy(alpha = 0.18f))
+                            .border(1.dp, tile.color.copy(alpha = 0.45f), lookCorner())
+                            .then(
+                                if (onClick != null) Modifier.clickable { onClick(index) }
+                                else Modifier,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            tile.label,
+                            color = tile.color,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            tile.sub,
+                            color = muted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
-        is ActionCommand.AddUserCommand -> stringResource(R.string.placeholder_add_command_pick)
-        is ActionCommand.Emergency -> stringResource(R.string.placeholder_emergency)
-        is ActionCommand.UpdateApps -> stringResource(R.string.placeholder_update_apps)
-        is ActionCommand.BarrelRoll -> stringResource(R.string.placeholder_search_command)
-        is ActionCommand.Calc -> stringResource(R.string.placeholder_calc)
-        else -> stringResource(R.string.placeholder_search_command)
     }
+}
+
+@Composable
+private fun AppChoiceList(vm: LauncherViewModel, choice: AppChoice) {
+    val c = LocalMadTheme.current.colors
+    val tiles = buildList {
+        add(ChoiceTile(stringResource(R.string.action_box_common_open, choice.label), stringResource(R.string.action_box_choice_open_sub), c.primary))
+        if (choice.canSearch) {
+            add(ChoiceTile(stringResource(R.string.action_box_choice_search), stringResource(R.string.action_box_choice_search_sub), c.primary))
+        }
+        if (choice.canPost) {
+            add(ChoiceTile(stringResource(R.string.action_box_choice_post), stringResource(R.string.action_box_choice_post_sub), c.orange))
+        }
+        if (choice.canAsk) {
+            add(ChoiceTile(stringResource(R.string.action_box_choice_ask), stringResource(R.string.action_box_choice_ask_sub), c.primary))
+        }
+        if (choice.browserUrl != null) {
+            add(ChoiceTile(stringResource(R.string.action_box_choice_browser), stringResource(R.string.action_box_choice_browser_sub), c.blue))
+        }
+    }
+    val clicks = buildList {
+        add { vm.runAppChoiceOpen() }
+        if (choice.canSearch) add { vm.runAppChoiceSearch() }
+        if (choice.canPost) add { vm.runAppChoicePost() }
+        if (choice.canAsk) add { vm.runAppChoiceAsk() }
+        if (choice.browserUrl != null) add { vm.runAppChoiceBrowser() }
+    }
+    ChoiceTileGrid(tiles) { index -> clicks.getOrNull(index)?.invoke() }
+}
+
+@Composable
+private fun placeholder(
+    vm: LauncherViewModel,
+    @Suppress("UNUSED_PARAMETER") cmd: ActionCommand,
+): String {
+    val scope = vm.searchScope
+    if (scope != null) {
+        val picked = vm.searchPick?.let { BangList.languageName(it) }
+        val where = if (picked != null) "${vm.scopeChipLabel()} · $picked" else vm.scopeChipLabel()
+        return stringResource(R.string.action_box_search_in, where)
+    }
+    val bang = vm.bangScope
+    if (bang != null) {
+        val where = if (BangList.isLanguageEdition(bang) || BangList.languageCaption(bang) != null) {
+            BangList.languageName(bang)
+        } else {
+            bang.name
+        }
+        return stringResource(R.string.action_box_search_in, where)
+    }
+    return stringResource(R.string.action_box_search_hint)
 }
 
 @Composable
@@ -2028,9 +2027,9 @@ private fun PlusKindRow(label: String, sublabel: String, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(c.bg)
-            .border(1.dp, c.border, RoundedCornerShape(12.dp))
+            .border(1.dp, c.border, lookCorner())
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {

@@ -69,6 +69,7 @@ import com.madlauncher.ui.theme.NordYellow
 import java.io.File
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun FloatingNote(
@@ -208,8 +209,8 @@ fun FloatingNote(
     Box(
         modifier = offsetMod
             .width(StickyExpandedWidth)
-            .shadow(12.dp, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
+            .shadow(12.dp, lookCorner())
+            .clip(lookCorner())
             .background(NordYellow.copy(alpha = 0.92f))
             .padding(12.dp),
     ) {
@@ -289,7 +290,7 @@ fun FloatingNote(
                         Box(
                             modifier = Modifier
                                 .size(56.dp)
-                                .clip(RoundedCornerShape(8.dp)),
+                                .clip(lookCorner()),
                         ) {
                             AsyncImage(
                                 model = File(path),

@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madlauncher.data.PersistentApp
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 private const val MAX_VISIBLE = 6
 
@@ -111,10 +112,10 @@ fun PersistentAppsBar(
             Spacer(Modifier.height(8.dp))
             Column(
                 modifier = Modifier
-                    .shadow(8.dp, RoundedCornerShape(12.dp))
-                    .clip(RoundedCornerShape(12.dp))
+                    .shadow(8.dp, lookCorner())
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.card.copy(alpha = 0.97f))
-                    .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(12.dp))
+                    .border(1.dp, LocalMadTheme.current.colors.border, lookCorner())
                     .padding(8.dp)
                     .widthIn(max = 220.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -123,7 +124,7 @@ fun PersistentAppsBar(
                 hidden.forEach { app ->
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(lookCorner())
                             .combinedClickable(
                                 onClick = {
                                     overflowOpen = false
@@ -153,10 +154,10 @@ private fun CalloutCard(app: PersistentApp, onLaunch: (PersistentApp) -> Unit) {
     Row(
         modifier = Modifier
             .widthIn(max = 240.dp)
-            .shadow(8.dp, RoundedCornerShape(12.dp))
-            .clip(RoundedCornerShape(12.dp))
+            .shadow(8.dp, lookCorner())
+            .clip(lookCorner())
             .background(LocalMadTheme.current.colors.card.copy(alpha = 0.97f))
-            .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(12.dp))
+            .border(1.dp, LocalMadTheme.current.colors.border, lookCorner())
             .combinedClickable(onClick = { onLaunch(app) }, onLongClick = {})
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,

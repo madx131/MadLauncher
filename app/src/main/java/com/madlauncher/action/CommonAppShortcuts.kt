@@ -74,23 +74,29 @@ object CommonAppShortcuts {
             id = "youtube",
             label = "YouTube",
             phrases = listOf("yt", "youtube"),
-            packages = listOf(
-                "com.google.android.youtube",
-                "app.morphe.android.youtube",
-                "app.revanced.android.youtube",
-            ),
+            packages = listOf("com.google.android.youtube"),
             addon = SpaceAddon.SEARCH,
         ),
         CommonAppShortcut(
             id = "ytmusic",
             label = "YouTube Music",
             phrases = listOf("ytm", "ytmusic"),
-            packages = listOf(
-                "com.google.android.apps.youtube.music",
-                "app.morphe.android.apps.youtube.music",
-                "app.revanced.android.apps.youtube.music",
-            ),
+            packages = listOf("com.google.android.apps.youtube.music"),
             labels = listOf("YouTube Music", "YT Music"),
+            addon = SpaceAddon.SEARCH,
+        ),
+        CommonAppShortcut(
+            id = "libretube",
+            label = "LibreTube",
+            phrases = listOf("lt", "libretube"),
+            packages = listOf("com.github.libretube"),
+            addon = SpaceAddon.SEARCH,
+        ),
+        CommonAppShortcut(
+            id = "vlc",
+            label = "VLC",
+            phrases = listOf("vlc"),
+            packages = listOf("org.videolan.vlc"),
             addon = SpaceAddon.SEARCH,
         ),
         CommonAppShortcut(
@@ -358,9 +364,8 @@ object CommonAppShortcuts {
             packages = listOf(
                 "org.telegram.messenger",
                 "org.telegram.messenger.web",
-                "org.thunderdog.challegram",
             ),
-            labels = listOf("Telegram", "Telegram X"),
+            labels = listOf("Telegram"),
             addon = SpaceAddon.CHAT,
         ),
         CommonAppShortcut(
@@ -379,6 +384,28 @@ object CommonAppShortcuts {
             phrases = listOf("gpt", "chatgpt"),
             packages = listOf("com.openai.chatgpt"),
             labels = listOf("ChatGPT", "Chat GPT"),
+            addon = SpaceAddon.AI,
+        ),
+        CommonAppShortcut(
+            id = "claude",
+            label = "Claude",
+            phrases = listOf("claude"),
+            packages = listOf("com.anthropic.claude"),
+            addon = SpaceAddon.AI,
+        ),
+        CommonAppShortcut(
+            id = "copilot",
+            label = "Copilot",
+            phrases = listOf("copilot"),
+            packages = listOf("com.microsoft.copilot", "com.microsoft.bing"),
+            labels = listOf("Copilot", "Microsoft Copilot", "Bing"),
+            addon = SpaceAddon.AI,
+        ),
+        CommonAppShortcut(
+            id = "perplexity",
+            label = "Perplexity",
+            phrases = listOf("perplexity", "pplx"),
+            packages = listOf("ai.perplexity.app.android"),
             addon = SpaceAddon.AI,
         ),
         CommonAppShortcut(
@@ -444,6 +471,14 @@ object CommonAppShortcuts {
         catalog.flatMap { item -> item.phrases.map { it.lowercase() to item } }
             .sortedByDescending { it.first.length }
 
+    /** Short names the user turned down on the home-screen prompt. */
+    @Volatile
+    private var disabledPhrases: Set<String> = emptySet()
+
+    fun replaceDisabled(phrases: Set<String>) {
+        disabledPhrases = phrases.map { it.lowercase() }.toSet()
+    }
+
     fun allPhrases(): List<String> = byPhrase.map { it.first }
 
     fun byId(id: String): CommonAppShortcut? = catalog.firstOrNull { it.id == id }
@@ -456,7 +491,7 @@ object CommonAppShortcuts {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || trimmed.startsWith("!")) return null
         return byPhrase.firstOrNull { (phrase, _) ->
-            trimmed.equals(phrase, ignoreCase = true)
+            phrase !in disabledPhrases && trimmed.equals(phrase, ignoreCase = true)
         }?.second
     }
 
@@ -471,6 +506,7 @@ object CommonAppShortcuts {
         val trimmed = raw.trim()
         if (trimmed.isEmpty() || trimmed.startsWith("!")) return null
         for ((phrase, item) in byPhrase) {
+            if (phrase in disabledPhrases) continue
             if (trimmed.length <= phrase.length) continue
             if (!trimmed.regionMatches(0, phrase, 0, phrase.length, ignoreCase = true)) continue
             if (!trimmed[phrase.length].isWhitespace()) continue

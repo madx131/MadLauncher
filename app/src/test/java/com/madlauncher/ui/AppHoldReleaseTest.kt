@@ -1,23 +1,14 @@
 package com.madlauncher.ui
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AppHoldReleaseTest {
     @Test
-    fun menuNeedsStillHoldAndDelay() {
-        assertFalse(openAppMenuOnHoldRelease(dragMoved = true, heldStillMs = 1_000L))
-        assertFalse(openAppMenuOnHoldRelease(dragMoved = false, heldStillMs = 200L))
-        assertTrue(openAppMenuOnHoldRelease(dragMoved = false, heldStillMs = IconMenuExtraHoldMs))
-        assertTrue(openAppMenuOnHoldRelease(dragMoved = false, heldStillMs = 800L))
-    }
-
-    @Test
-    fun iconDragSlopIsTighterThanStockTouchSlop() {
-        assertEquals(4f, iconDragDetectSlopPx(8f), 0.01f)
-        assertEquals(9f, iconDragDetectSlopPx(20f), 0.01f)
+    fun dragWaitsUntilTheFingerClearsAWideSlop() {
+        assertEquals(48f, iconMenuDragSlopPx(touchSlop = 8f, configuredPx = 0f, floorPx = 48f), 0.01f)
+        assertEquals(100f, iconMenuDragSlopPx(touchSlop = 40f, configuredPx = 0f, floorPx = 48f), 0.01f)
+        assertEquals(30f, iconMenuDragSlopPx(touchSlop = 8f, configuredPx = 30f, floorPx = 48f), 0.01f)
     }
 
     @Test

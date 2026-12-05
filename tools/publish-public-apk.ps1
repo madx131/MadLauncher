@@ -18,6 +18,7 @@ if (-not (Test-Path $src)) { throw "APK not found" }
 
 $gradle = Get-Content "app\build.gradle.kts" -Raw
 $vn = if ($gradle -match 'versionName\s*=\s*"([^"]+)"') { $Matches[1] } else { "unknown" }
+$vc = if ($gradle -match 'versionCode\s*=\s*(\d+)') { $Matches[1] } else { "?" }
 New-Item -ItemType Directory -Force -Path "releases" | Out-Null
 New-Item -ItemType Directory -Force -Path "versions" | Out-Null
 $latest = "releases\MAD-launcher-latest.apk"
@@ -32,16 +33,16 @@ Copy-Item $src "versions\MAD-$vn-latest.apk" -Force
 @"
 # MAD public APKs
 
-- ``MAD-launcher-latest.apk`` — always the newest public build (no distributor token / no Share MAD UI)
+- ``MAD-launcher-latest.apk`` - always the newest public build (no distributor token / no Share MAD UI)
 
-Download (repo collaborators, GitHub login required):
+The repository is public. Download (no login):
 https://github.com/madx131/MadLauncher/raw/main/releases/MAD-launcher-latest.apk
 
-To share with people who are not collaborators, use Settings → Extras → Share MAD → Send APK
-(the distributor build downloads this public APK with the token and shares the file).
+Settings -> Extras -> Share MAD -> Send APK shares this file over another app.
 
 Built with ``-PMAD_PUBLIC_APK=true`` so ``SHOW_APK_SHARE=false``.
 Local archive: ``versions\MAD-$vn-latest.apk``.
+Built as a public APK (``-PMAD_PUBLIC_APK=true``, versionCode $vc, versionName $vn).
 "@ | Set-Content "releases\README.md" -Encoding UTF8
 
 Write-Host "Wrote $latest and versions\MAD-$vn-latest.apk ($((Get-Item $latest).Length) bytes)"

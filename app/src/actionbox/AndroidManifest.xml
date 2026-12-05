@@ -39,6 +39,22 @@
             android:enabled="false" />
 
         <activity
+            android:name=".tool.MadToolsActivity"
+            android:enabled="false" />
+
+        <service
+            android:name=".tool.AwakeService"
+            android:enabled="false" />
+
+        <receiver
+            android:name=".tool.AwakeBootReceiver"
+            android:enabled="false" />
+
+        <receiver
+            android:name=".widget.MadToolsWidgetProvider"
+            android:enabled="false" />
+
+        <activity
             android:name=".SetWallpaperActivity"
             android:enabled="false" />
 

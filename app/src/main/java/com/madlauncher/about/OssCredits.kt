@@ -16,7 +16,11 @@ object OssCredits {
     const val DUCKDUCKGO_MARKET =
         "market://details?id=com.duckduckgo.mobile.android"
 
-    val all: List<OssCredit> = listOf(
+    const val REPO = "https://github.com/madx131/MadLauncher"
+    const val LICENSE = "Apache 2.0"
+
+    /** Home screen: icons, share QR, UI, and background work. */
+    val launcher: List<OssCredit> = listOf(
         OssCredit(
             name = "Coil",
             role = "Loads app icons and pictures",
@@ -35,7 +39,7 @@ object OssCredits {
         ),
         OssCredit(
             name = "kotlinx.coroutines",
-            role = "Background work in the launcher",
+            role = "Background work on the home screen",
             author = "Kotlin team",
             projectUrl = "https://github.com/Kotlin/kotlinx.coroutines",
             authorUrl = "https://github.com/Kotlin",
@@ -49,13 +53,10 @@ object OssCredits {
             authorUrl = "https://github.com/androidx",
             license = "Apache 2.0",
         ),
-        OssCredit(
-            name = "ML Kit",
-            role = "Optional offline translation, downloaded from the repo pack",
-            author = "Google",
-            projectUrl = "https://github.com/googlesamples/mlkit",
-            authorUrl = "https://github.com/google",
-            license = "ML Kit terms",
-        ),
     )
+
+    /** Action Box only extras (bangs / web translate — no on-device ML Kit). */
+    val actionBox: List<OssCredit> = emptyList()
+
+    val all: List<OssCredit> = launcher + actionBox
 }

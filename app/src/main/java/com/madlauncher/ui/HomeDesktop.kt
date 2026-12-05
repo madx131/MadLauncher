@@ -3,6 +3,7 @@
 import android.graphics.RectF
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -48,12 +49,34 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
+import androidx.compose.material.icons.automirrored.outlined.Shortcut
+import androidx.compose.material.icons.automirrored.outlined.StickyNote2
+import androidx.compose.material.icons.automirrored.outlined.ViewSidebar
+import androidx.compose.material.icons.outlined.BorderLeft
+import androidx.compose.material.icons.outlined.BorderRight
+import androidx.compose.material.icons.outlined.BorderTop
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CropSquare
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.MotionPhotosOn
+import androidx.compose.material.icons.outlined.Newspaper
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.Icon
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
@@ -73,6 +96,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import androidx.compose.ui.platform.LocalContext
@@ -83,6 +108,8 @@ import com.madlauncher.R
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.zIndex
 import com.madlauncher.data.EdgeSide
+import com.madlauncher.data.WallpaperTargets
+import com.madlauncher.data.FolderApp
 import com.madlauncher.data.HomeItem
 import com.madlauncher.data.HomeLayout
 import com.madlauncher.data.HomePageKind
@@ -93,8 +120,12 @@ import com.madlauncher.data.PageEffectId
 import com.madlauncher.data.UnreadApp
 import com.madlauncher.ui.theme.IconShapes
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookChrome
+import com.madlauncher.ui.theme.lookSurface
+import com.madlauncher.ui.theme.surfaceOutline
 import com.madlauncher.ui.theme.MadTheme
 import java.io.File
+import com.madlauncher.ui.theme.lookCorner
 
 private const val INFINITE_PAGE_LOOP_COUNT = 512
 
@@ -325,6 +356,14 @@ private fun HomePagerPageSlot(
                 content = pageContent,
             )
         }
+        pageEffect == PageEffectId.FALL -> {
+            FallPagerPage(
+                pageIndex = virtualPageIndex,
+                pagerState = pagerState,
+                modifier = Modifier.fillMaxSize(),
+                content = pageContent,
+            )
+        }
         pageEffect == PageEffectId.STACK -> {
             StackPagerPage(
                 pageIndex = virtualPageIndex,
@@ -376,7 +415,7 @@ private fun OverviewPage(
         },
         label = "homePageScale",
     )
-    val cardShape = RoundedCornerShape(28.dp)
+    val cardShape = lookCorner()
     val theme = LocalMadTheme.current
     Box(
         modifier = Modifier
@@ -425,6 +464,31 @@ private fun OverviewPage(
             )
         }
         if (editing) {
+            val pageId = vm.homePages.getOrNull(pageIndex)?.id
+            val colors = LocalMadTheme.current.colors
+            if (pageId != null) {
+                val currentHome = pageId == vm.storeHomePageId()
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(10.dp)
+                        .zIndex(12f)
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(if (currentHome) colors.fg else colors.bg.copy(alpha = 0.78f))
+                        .clickable { vm.setAsHomePage(pageId) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Home,
+                        contentDescription = stringResource(
+                            if (currentHome) R.string.home_screen_current else R.string.set_as_home_screen,
+                        ),
+                        tint = if (currentHome) colors.bg else colors.fg,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -432,7 +496,7 @@ private fun OverviewPage(
                     .zIndex(12f)
                     .size(32.dp)
                     .clip(CircleShape)
-                    .background(LocalMadTheme.current.colors.red.copy(alpha = if (vm.homePages.size > 1) 1f else 0.35f))
+                    .background(colors.red.copy(alpha = if (vm.homePages.size > 1) 1f else 0.35f))
                     .clickable(enabled = vm.homePages.size > 1) {
                         vm.removeHomePageAt(pageIndex)
                     },
@@ -441,7 +505,7 @@ private fun OverviewPage(
                 Icon(
                     Icons.Outlined.Close,
                     contentDescription = stringResource(R.string.remove_page),
-                    tint = LocalMadTheme.current.colors.fg,
+                    tint = colors.fg,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -551,9 +615,9 @@ private fun HomePagePane(
                         .fillMaxWidth(),
                 ) {
                     val grid = vm.gridSizeFor(pageIndex).coerceIn(HomeLayout.MIN_GRID, HomeLayout.MAX_GRID)
+                    val iconSize = homeIconSize(vm.displayAppearance.homeIconSizeDp)
                     val cellW = maxWidth / grid
-                    val cellH = maxHeight / grid
-                    val iconSize = emptyPageIconSize(vm.displayAppearance.homeIconSizeDp, cellW, cellH)
+                    val cellH = homeCellHeight(maxHeight, grid, iconSize)
                     val gridH = cellH * grid
                     val gridScroll = rememberScrollState()
                     LaunchedEffect(pageIndex, grid) {
@@ -630,7 +694,7 @@ private fun HomePagePane(
                                                     val hovered = vm.dragDropKey == key
                                                     Modifier
                                                         .padding(4.dp)
-                                                        .dropAimTile(true, hovered, LocalMadTheme.current.colors.primary)
+                                                        .dropAimTile(true, hovered, LocalMadTheme.current.colors.primary, lookCorner())
                                                 } else {
                                                     Modifier
                                                 },
@@ -687,7 +751,7 @@ private fun HomePagePane(
                                             .padding(start = cellW * col, top = cellH * row)
                                             .size(cellW * spanX, cellH * spanY)
                                             .padding(
-                                                if (item.isAppWidget || item.widget in setOf("glance", "clock", "date", "weather", "notes")) {
+                                                if (item.isAppWidget || isMadGlanceWidget(item.widget) || item.widget == "notes") {
                                                     0.dp
                                                 } else {
                                                     4.dp
@@ -758,11 +822,16 @@ fun homeIconGridSpec(availableWidth: Dp, iconSizeDp: Float): HomeIconGridSpec {
     )
 }
 
+/** Row height that keeps [iconSize]. A short landscape page scrolls instead of shrinking the icon. */
+fun homeCellHeight(availableHeight: Dp, grid: Int, iconSize: Dp): Dp {
+    val fitted = if (grid > 0) availableHeight / grid else availableHeight
+    return maxOf(fitted, iconSize + 28.dp)
+}
+
 fun emptyPageIconSize(sliderDp: Float, cellW: Dp, cellH: Dp): Dp {
     val wanted = homeIconSize(sliderDp)
     val maxW = (cellW - 8.dp).coerceAtLeast(1.dp)
-    val maxH = (cellH - 28.dp).coerceAtLeast(1.dp)
-    return minOf(wanted, maxW, maxH)
+    return minOf(wanted, maxW, homeCellHeight(cellH, 1, wanted))
 }
 
 /**
@@ -816,10 +885,15 @@ private fun HomeAppCell(vm: LauncherViewModel, app: LaunchableApp, item: HomeIte
                 coordinates = coords,
                 onPositioned = { coords = it },
                 onTap = { if (!vm.homeEditMode) vm.launchApp(app) },
-                onHoldStart = {
+                onMenu = {
                     if (app.packageName in HomeLayout.protectedDock) {
                         vm.openEditDocksFromControl()
                     } else {
+                        vm.showIconMenu(app, "home", itemId = item.id, fromPageIndex = pageIndex)
+                    }
+                },
+                onHoldStart = {
+                    if (app.packageName !in HomeLayout.protectedDock) {
                         vm.beginAppHold(app, "home", itemId = item.id, fromPageIndex = pageIndex)
                     }
                 },
@@ -859,8 +933,12 @@ private fun HomeAppCell(vm: LauncherViewModel, app: LaunchableApp, item: HomeIte
 
 @Composable
 private fun HomeShortcutCell(vm: LauncherViewModel, item: HomeItem, iconSize: Dp, pageIndex: Int) {
+    LaunchedEffect(item.id, item.iconPath, item.activityName) {
+        if (item.activityName == "file" && item.iconPath.isBlank()) vm.cacheFileShortcutIcon(item.id)
+    }
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    val dummy = LaunchableApp(item.title.ifBlank { "Shortcut" }, item.packageName, item.id, null)
+    val shortcutLabel = vm.shortcutHomeLabel(item)
+    val dummy = LaunchableApp(shortcutLabel, item.packageName, item.id, null)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -869,6 +947,7 @@ private fun HomeShortcutCell(vm: LauncherViewModel, item: HomeItem, iconSize: Dp
                 coordinates = coords,
                 onPositioned = { coords = it },
                 onTap = { if (!vm.homeEditMode) vm.launchShortcut(item) },
+                onMenu = { vm.showIconMenu(dummy, "home", itemId = item.id, fromPageIndex = pageIndex) },
                 onHoldStart = { vm.beginAppHold(dummy, "home", itemId = item.id, fromPageIndex = pageIndex) },
                 onMove = { x, y, moved -> vm.updateHoldPointer(x, y, moved) },
                 onHoldEnd = { vm.endAppHold() },
@@ -881,6 +960,9 @@ private fun HomeShortcutCell(vm: LauncherViewModel, item: HomeItem, iconSize: Dp
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             val file = item.iconPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+            val appIcon = vm.apps.firstOrNull { it.packageName == item.packageName && it.icon != null }
+                ?: vm.apps.firstOrNull { it.packageName == item.packageName }
+            val glyph = shortcutGlyph(item.activityName)
             Box(modifier = Modifier.size(iconSize)) {
                 if (file != null && file.exists()) {
                     val bmp = remember(item.iconPath) { android.graphics.BitmapFactory.decodeFile(item.iconPath) }
@@ -890,17 +972,25 @@ private fun HomeShortcutCell(vm: LauncherViewModel, item: HomeItem, iconSize: Dp
                             contentDescription = item.title,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .clip(RoundedCornerShape(12.dp)),
+                                .clip(lookCorner()),
                         )
+                    } else if (glyph != null) {
+                        ShortcutGlyphFace(glyph, shortcutLabel, iconSize)
+                    } else if (appIcon != null) {
+                        DesktopIcon(vm, appIcon, iconSize, showBadge = false, rotateUpright = false)
                     } else {
                         AppIcon(null, item.title, size = iconSize)
                     }
+                } else if (glyph != null) {
+                    ShortcutGlyphFace(glyph, shortcutLabel, iconSize)
+                } else if (appIcon != null) {
+                    DesktopIcon(vm, appIcon, iconSize, showBadge = false, rotateUpright = false)
                 } else {
                     AppIcon(null, item.title, size = iconSize)
                 }
             }
             Text(
-                item.title.ifBlank { "Shortcut" },
+                shortcutLabel,
                 color = LocalMadTheme.current.colors.fg,
                 fontSize = iconLabelSize(vm.displayAppearance.iconLabelSizeSp),
                 maxLines = 1,
@@ -923,6 +1013,7 @@ private fun HomeFolderCell(vm: LauncherViewModel, item: HomeItem, iconSize: Dp, 
                 coordinates = coords,
                 onPositioned = { coords = it },
                 onTap = { if (!vm.homeEditMode) vm.openFolder(item.id) },
+                onMenu = { vm.showIconMenu(dummy, "home", itemId = item.id, fromPageIndex = pageIndex) },
                 onHoldStart = { vm.beginAppHold(dummy, "home", itemId = item.id, fromPageIndex = pageIndex) },
                 onMove = { x, y, moved -> vm.updateHoldPointer(x, y, moved) },
                 onHoldEnd = { vm.endAppHold() },
@@ -951,15 +1042,15 @@ private fun HomeFolderCell(vm: LauncherViewModel, item: HomeItem, iconSize: Dp, 
 fun FolderPreview(vm: LauncherViewModel, item: HomeItem, size: Dp, rotateUpright: Boolean = true) {
     val theme = LocalMadTheme.current
     val view = vm.displayAppearance.folderView
-    val apps = item.folderApps.take(4).mapNotNull { vm.resolveApp(it.packageName, it.activityName) }
+    val members = item.folderApps.take(4)
     val folderUnread = item.folderApps.sumOf { vm.unreadBadgeCount(it.packageName) }
     Box(modifier = Modifier.size(size).then(if (rotateUpright) Modifier.keepUpright() else Modifier)) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(lookCorner())
                 .background(theme.colors.card.copy(alpha = 0.9f))
-                .border(1.dp, theme.colors.border, RoundedCornerShape(12.dp)),
+                .border(1.dp, theme.colors.border, lookCorner()),
             contentAlignment = Alignment.Center,
         ) {
             when (view) {
@@ -969,20 +1060,20 @@ fun FolderPreview(vm: LauncherViewModel, item: HomeItem, size: Dp, rotateUpright
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            apps.getOrNull(0)?.let { DesktopIcon(vm, it, size * 0.38f, showBadge = false, rotateUpright = false) }
-                            apps.getOrNull(1)?.let { DesktopIcon(vm, it, size * 0.38f, showBadge = false, rotateUpright = false) }
+                            members.getOrNull(0)?.let { FolderMemberFace(vm, it, size * 0.38f) }
+                            members.getOrNull(1)?.let { FolderMemberFace(vm, it, size * 0.38f) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            apps.getOrNull(2)?.let { DesktopIcon(vm, it, size * 0.38f, showBadge = false, rotateUpright = false) }
-                            apps.getOrNull(3)?.let { DesktopIcon(vm, it, size * 0.38f, showBadge = false, rotateUpright = false) }
+                            members.getOrNull(2)?.let { FolderMemberFace(vm, it, size * 0.38f) }
+                            members.getOrNull(3)?.let { FolderMemberFace(vm, it, size * 0.38f) }
                         }
                     }
                 }
                 com.madlauncher.data.FolderViewId.STACK -> {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        apps.asReversed().forEachIndexed { i, app ->
+                        members.asReversed().forEachIndexed { i, member ->
                             Box(modifier = Modifier.offset(x = (i * 3).dp, y = (i * 2).dp)) {
-                                DesktopIcon(vm, app, size * 0.62f, showBadge = false, rotateUpright = false)
+                                FolderMemberFace(vm, member, size * 0.62f)
                             }
                         }
                     }
@@ -1017,6 +1108,38 @@ fun FolderPreview(vm: LauncherViewModel, item: HomeItem, size: Dp, rotateUpright
     }
 }
 
+@Composable
+private fun FolderMemberFace(vm: LauncherViewModel, member: FolderApp, size: Dp) {
+    if (!member.isShortcut) {
+        val app = vm.resolveApp(member.packageName, member.activityName) ?: return
+        DesktopIcon(vm, app, size, showBadge = false, rotateUpright = false)
+        return
+    }
+    val file = member.iconPath.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
+    val appIcon = vm.apps.firstOrNull { it.packageName == member.packageName && member.packageName.isNotBlank() && it.icon != null }
+        ?: vm.apps.firstOrNull { it.packageName == member.packageName && member.packageName.isNotBlank() }
+    val label = member.title.ifBlank { "Shortcut" }
+    val glyph = shortcutGlyph(member.activityName)
+    if (file != null && file.exists()) {
+        val bmp = remember(member.iconPath) { android.graphics.BitmapFactory.decodeFile(member.iconPath) }
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = label,
+                modifier = Modifier.size(size).clip(lookCorner()),
+            )
+            return
+        }
+    }
+    if (glyph != null) {
+        ShortcutGlyphFace(glyph, label, size)
+    } else if (appIcon != null) {
+        DesktopIcon(vm, appIcon, size, showBadge = false, rotateUpright = false)
+    } else {
+        AppIcon(null, label, size = size)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OpenFolderOverlay(vm: LauncherViewModel, modifier: Modifier = Modifier) {
@@ -1034,7 +1157,7 @@ fun OpenFolderOverlay(vm: LauncherViewModel, modifier: Modifier = Modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.86f)
-                .clip(RoundedCornerShape(22.dp))
+                .clip(lookCorner())
                 .background(theme.colors.card.copy(alpha = 0.97f))
                 .clickable(enabled = false) {}
                 .padding(16.dp),
@@ -1055,7 +1178,7 @@ fun OpenFolderOverlay(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                     decorationBox = { inner ->
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(lookCorner())
                                 .background(theme.colors.bg)
                                 .padding(10.dp),
                         ) { inner() }
@@ -1097,7 +1220,13 @@ fun OpenFolderOverlay(vm: LauncherViewModel, modifier: Modifier = Modifier) {
             ) {
                 items(item.folderApps.size) { idx ->
                     val member = item.folderApps[idx]
-                    val app = vm.resolveApp(member.packageName, member.activityName) ?: return@items
+                    val app = if (member.isShortcut) null else vm.resolveApp(member.packageName, member.activityName)
+                    if (app == null && !member.isShortcut) return@items
+                    val label = if (member.isShortcut) {
+                        vm.shortcutHomeLabel(member.toHomeItem(member.id, 0, 0))
+                    } else {
+                        app?.label.orEmpty()
+                    }
                     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                         val iconSize = iconSizeForCell(vm.displayAppearance.homeIconSizeDp, maxWidth, maxWidth)
                         Column(
@@ -1105,16 +1234,16 @@ fun OpenFolderOverlay(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .keepUpright()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(lookCorner())
                                 .combinedClickable(
                                     onClick = { vm.launchFolderApp(member) },
                                     onLongClick = { vm.removeAppFromFolder(item.id, member) },
                                 )
                                 .padding(4.dp),
                         ) {
-                            DesktopIcon(vm, app, iconSize, rotateUpright = false)
+                            FolderMemberFace(vm, member, iconSize)
                             Text(
-                                app.label,
+                                label,
                                 color = theme.colors.fg,
                                 fontSize = iconLabelSize(vm.displayAppearance.iconLabelSizeSp),
                                 maxLines = 1,
@@ -1126,7 +1255,7 @@ fun OpenFolderOverlay(vm: LauncherViewModel, modifier: Modifier = Modifier) {
                 }
             }
             Text(
-                "Long-press an app to place it on the page · Tap title to rename",
+                "Long-press an icon to place it on the page · Tap title to rename",
                 color = theme.colors.muted,
                 fontSize = 11.sp,
                 modifier = Modifier.padding(top = 10.dp),
@@ -1150,8 +1279,8 @@ private fun WidgetMoveFootprint(
     val tileRows = kotlin.math.ceil(spanY.toDouble()).toInt().coerceAtLeast(1)
     Box(
         modifier = modifier
-            .background(accent.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
-            .border(2.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(8.dp)),
+            .background(accent.copy(alpha = 0.12f), lookCorner())
+            .border(2.dp, accent.copy(alpha = 0.65f), lookCorner()),
     ) {
         for (r in 0 until tileRows) {
             for (c in 0 until tileCols) {
@@ -1160,7 +1289,7 @@ private fun WidgetMoveFootprint(
                         .align(Alignment.TopStart)
                         .padding(start = cellW * c, top = cellH * r)
                         .size(cellW, cellH)
-                        .border(1.dp, accent.copy(alpha = 0.45f), RoundedCornerShape(4.dp)),
+                        .border(1.dp, accent.copy(alpha = 0.45f), lookCorner()),
                 )
             }
         }
@@ -1185,7 +1314,7 @@ private fun WidgetCell(vm: LauncherViewModel, item: HomeItem, cellW: Dp, cellH: 
             moveOffsetY = 0f
         }
     }
-    val glance = item.widget == "glance" || item.widget in setOf("clock", "date", "weather")
+    val glance = isMadGlanceWidget(item.widget)
     val multi = item.widget == "multi"
     val madWidget = glance || multi
     val label = when {
@@ -1225,7 +1354,9 @@ private fun WidgetCell(vm: LauncherViewModel, item: HomeItem, cellW: Dp, cellH: 
                             vm.enterWidgetEdit(item.id)
                         },
                         onTap = {
-                            if (vm.editingWidgetId != null) {
+                            if (item.widget == "searchbar" && vm.editingWidgetId == null && !vm.homeEditMode) {
+                                vm.openActionBox()
+                            } else if (vm.editingWidgetId != null) {
                                 vm.enterWidgetEdit(item.id)
                             }
                         },
@@ -1273,9 +1404,11 @@ private fun WidgetCell(vm: LauncherViewModel, item: HomeItem, cellW: Dp, cellH: 
                 },
             )
             .then(
-                if (editing) Modifier.border(2.dp, LocalMadTheme.current.colors.primary, RoundedCornerShape(16.dp))
-                else if (item.isAppWidget) Modifier // flush to widget content — no card chrome
-                else Modifier.clip(RoundedCornerShape(16.dp)),
+                run {
+                    val widgetShape = vm.displayAppearance.surfaceOutline(vm.displayAppearance.widgetShape)
+                    if (editing) Modifier.border(2.dp, LocalMadTheme.current.colors.primary, widgetShape)
+                    else Modifier.clip(widgetShape)
+                },
             )
             .then(
                 if (item.isAppWidget) Modifier
@@ -1319,10 +1452,37 @@ private fun WidgetCell(vm: LauncherViewModel, item: HomeItem, cellW: Dp, cellH: 
                         modifier = Modifier.fillMaxSize().keepUprightFill(),
                     )
                 }
+                item.widget == "searchbar" -> {
+                    val pill = androidx.compose.ui.graphics.Color(vm.displayAppearance.actionBoxPillArgb)
+                    val ink = androidx.compose.ui.graphics.Color(vm.displayAppearance.actionBoxTextArgb)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(lookCorner())
+                            .background(pill.copy(alpha = 0.94f))
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = ink,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            stringResource(R.string.action_box_search_hint),
+                            color = ink.copy(alpha = 0.85f),
+                            fontSize = 18.sp,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 glance -> {
                     MadGlanceWidget(
                         vm = vm,
                         clicksEnabled = !editing && !vm.homeEditMode && vm.appHold == null,
+                        onlyElement = glanceOnlyElement(item.widget),
                         onLongPress = {
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             vm.enterWidgetEdit(item.id)
@@ -1393,14 +1553,9 @@ private fun WidgetCell(vm: LauncherViewModel, item: HomeItem, cellW: Dp, cellH: 
                         .clip(CircleShape)
                         .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.85f))
                         .clickable {
-                            val route = if (multi) {
-                                com.madlauncher.ui.settings.SettingsRoute.MULTI
-                            } else {
-                                com.madlauncher.ui.settings.SettingsRoute.GLANCE
-                            }
                             vm.exitWidgetEdit()
                             vm.openHomeSettings()
-                            vm.openSettingsRoute(route)
+                            vm.openSettingsRoute(com.madlauncher.ui.settings.SettingsRoute.GLANCE)
                         }
                         .padding(8.dp),
                 )
@@ -1600,7 +1755,13 @@ fun DesktopIcon(
                 size = size,
                 packageName = if (packIcon == null) app.packageName else null,
                 activityName = if (packIcon == null) app.activityName else null,
+                showFriendlyMark = false,
             )
+        }
+        if (BangSearchMarks.shown && app.packageName in BangSearchMarks.emptyPackages) {
+            FriendlyMark(Modifier.align(Alignment.BottomEnd), size, BangSearchMarks.emptyColor)
+        } else if (BangSearchMarks.shown && app.packageName in BangSearchMarks.packages) {
+            FriendlyMark(Modifier.align(Alignment.BottomEnd), size)
         }
         if (showBadge) {
             val count = vm.unreadBadgeCount(app.packageName)
@@ -1694,7 +1855,7 @@ fun HomeBlock(
             fontWeight = FontWeight.Bold,
             lineHeight = 68.sp,
             modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
+                .clip(lookCorner())
                 .then(if (clicksEnabled) Modifier.clickable(onClick = onClockClick) else Modifier)
                 .focusProperties { canFocus = false }
                 .padding(horizontal = 8.dp),
@@ -1705,7 +1866,7 @@ fun HomeBlock(
             fontSize = 18.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(lookCorner())
                 .then(if (clicksEnabled) Modifier.clickable(onClick = onDateClick) else Modifier)
                 .focusProperties { canFocus = false }
                 .padding(horizontal = 6.dp, vertical = 2.dp),
@@ -1716,7 +1877,7 @@ fun HomeBlock(
             fontSize = 15.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(lookCorner())
                 .then(if (clicksEnabled) Modifier.clickable(onClick = onWeatherClick) else Modifier)
                 .focusProperties { canFocus = false }
                 .padding(horizontal = 6.dp, vertical = 4.dp),
@@ -1733,21 +1894,37 @@ fun HomeBlock(
     }
 }
 
+private enum class HomeMenuPage { Main, AddPage, Wallpaper, OpenWith, Dock }
+
 @Composable
 fun HomeCustomizeSheet(
     vm: LauncherViewModel,
-    onPickWallpaper: () -> Unit,
+    onPickWallpaperFile: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var addPageMenuOpen by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf(HomeMenuPage.Main) }
+    var liveWallpaper by remember { mutableStateOf(false) }
+    val c = LocalMadTheme.current.colors
+    val chrome = vm.displayAppearance.lookChrome(c)
+    val context = LocalContext.current
+    var wallpaperTargets by remember { mutableStateOf<List<WallpaperTargets.Target>?>(null) }
+    LaunchedEffect(page, liveWallpaper) {
+        if (page != HomeMenuPage.OpenWith) {
+            wallpaperTargets = null
+            return@LaunchedEffect
+        }
+        wallpaperTargets = null
+        val appContext = context.applicationContext
+        wallpaperTargets = withContext(Dispatchers.IO) {
+            if (liveWallpaper) WallpaperTargets.live(appContext) else WallpaperTargets.still(appContext)
+        }
+    }
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(LocalMadTheme.current.colors.card.copy(alpha = 0.97f))
-            .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(22.dp))
+            .lookSurface(chrome)
             .padding(top = 8.dp, bottom = 4.dp, start = 8.dp, end = 8.dp)
             .width(280.dp)
-            .heightIn(max = 280.dp),
+            .heightIn(max = 420.dp),
     ) {
         Column(
             modifier = Modifier
@@ -1755,79 +1932,115 @@ fun HomeCustomizeSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            if (addPageMenuOpen) {
-                SheetRow(stringResource(R.string.back_arrow)) { addPageMenuOpen = false }
-                Text(
-                    stringResource(R.string.add_new_page),
-                    color = LocalMadTheme.current.colors.muted,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                )
-                SheetRow(HomePageKind.EMPTY.label) { vm.addHomePage(HomePageKind.EMPTY) }
-                SheetRow(HomePageKind.FREQUENT.label) { vm.addHomePage(HomePageKind.FREQUENT) }
-                SheetRow(HomePageKind.NEWS.label) { vm.addHomePage(HomePageKind.NEWS) }
-            } else {
-                SheetRow(stringResource(R.string.wallpaper), onPickWallpaper)
-                SheetRow(stringResource(R.string.live_wallpaper)) { vm.openLiveWallpapers() }
-                SheetRow(stringResource(R.string.widgets)) { vm.openWidgetPicker() }
-                SheetRow(stringResource(R.string.add_sticky_note)) { vm.createStickyAndEdit() }
-                SheetRow(stringResource(R.string.add_new_page_arrow)) { addPageMenuOpen = true }
-                SheetRow(stringResource(R.string.remove_page)) { vm.removeHomePage() }
-                val current = vm.homePages.getOrNull(vm.homePageIndex)
-                if (current?.kind == HomePageKind.EMPTY) {
-                    val gridSizes = HomeLayout.PAGE_GRID_SIZES
-                    val activeGrid = vm.gridSizeFor(current)
-                    Text(
-                        stringResource(R.string.settings_section_page_grid),
-                        color = LocalMadTheme.current.colors.muted,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        gridSizes.forEach { size ->
-                            val selected = activeGrid == size
-                            Text(
-                                "${size}×$size",
-                                color = if (selected) LocalMadTheme.current.colors.fg else LocalMadTheme.current.colors.muted,
-                                fontSize = 12.sp,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) LocalMadTheme.current.colors.primary.copy(alpha = 0.28f) else LocalMadTheme.current.colors.card)
-                                    .clickable { vm.setCurrentPageGridSize(size) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
+            when (page) {
+                HomeMenuPage.AddPage -> {
+                    SheetRow(stringResource(R.string.settings_back), Icons.AutoMirrored.Outlined.ArrowBack) {
+                        page = HomeMenuPage.Main
+                    }
+                    SheetLabel(stringResource(R.string.add_new_page))
+                    SheetRow(HomePageKind.EMPTY.label, Icons.Outlined.CropSquare) {
+                        vm.addHomePage(HomePageKind.EMPTY)
+                    }
+                    SheetRow(HomePageKind.FREQUENT.label, Icons.Outlined.Apps) {
+                        vm.addHomePage(HomePageKind.FREQUENT)
+                    }
+                    SheetRow(HomePageKind.NEWS.label, Icons.Outlined.Newspaper) {
+                        vm.addHomePage(HomePageKind.NEWS)
+                    }
+                }
+                HomeMenuPage.Wallpaper -> {
+                    SheetRow(stringResource(R.string.settings_back), Icons.AutoMirrored.Outlined.ArrowBack) {
+                        page = HomeMenuPage.Main
+                    }
+                    SheetLabel(stringResource(R.string.wallpaper))
+                    SheetRow(stringResource(R.string.wallpaper_image_menu), Icons.Outlined.Image) {
+                        liveWallpaper = false
+                        page = HomeMenuPage.OpenWith
+                    }
+                    SheetRow(stringResource(R.string.live_wallpaper_menu), Icons.Outlined.MotionPhotosOn) {
+                        liveWallpaper = true
+                        page = HomeMenuPage.OpenWith
+                    }
+                }
+                HomeMenuPage.OpenWith -> {
+                    SheetRow(stringResource(R.string.settings_back), Icons.AutoMirrored.Outlined.ArrowBack) {
+                        page = HomeMenuPage.Wallpaper
+                    }
+                    SheetLabel(stringResource(R.string.shortcut_open_with))
+                    SheetRow(stringResource(R.string.wallpaper_choose_file), Icons.Outlined.FolderOpen) {
+                        onPickWallpaperFile(if (liveWallpaper) "*/*" else "image/*")
+                    }
+                    val targets = wallpaperTargets
+                    targets?.forEach { target ->
+                        SheetRow(
+                            label = target.label,
+                            leading = {
+                                AppIcon(
+                                    target.icon,
+                                    target.label,
+                                    size = 22.dp,
+                                    corner = 6.dp,
+                                    packageName = target.packageName,
+                                    showFriendlyMark = false,
+                                )
+                            },
+                        ) { vm.openWallpaperTarget(target.intent) }
+                    }
+                    if (targets != null && targets.isEmpty()) {
+                        SheetLabel(stringResource(R.string.wallpaper_no_apps))
+                        if (liveWallpaper) {
+                            SheetRow(stringResource(R.string.live_wallpaper), Icons.Outlined.MotionPhotosOn) {
+                                vm.openLiveWallpapers()
+                            }
                         }
                     }
                 }
-                if (current?.kind == HomePageKind.FREQUENT) {
-                    SheetRow(if (current.frequentSortTop) stringResource(R.string.most_used_top) else stringResource(R.string.most_used_bottom)) {
-                        vm.toggleFrequentSort()
+                HomeMenuPage.Dock -> {
+                    SheetRow(stringResource(R.string.settings_back), Icons.AutoMirrored.Outlined.ArrowBack) {
+                        page = HomeMenuPage.Main
                     }
+                    SheetLabel(stringResource(R.string.add_dock))
+                    SheetRow(
+                        if (vm.hasEdgePanel(EdgeSide.LEFT)) stringResource(R.string.remove_left_dock) else stringResource(R.string.add_left_dock),
+                        Icons.Outlined.BorderLeft,
+                    ) { vm.toggleEdgePanel(EdgeSide.LEFT) }
+                    SheetRow(
+                        if (vm.hasEdgePanel(EdgeSide.RIGHT)) stringResource(R.string.remove_right_dock) else stringResource(R.string.add_right_dock),
+                        Icons.Outlined.BorderRight,
+                    ) { vm.toggleEdgePanel(EdgeSide.RIGHT) }
+                    SheetRow(
+                        if (vm.hasEdgePanel(EdgeSide.TOP)) stringResource(R.string.remove_top_dock) else stringResource(R.string.add_top_dock),
+                        Icons.Outlined.BorderTop,
+                    ) { vm.toggleEdgePanel(EdgeSide.TOP) }
                 }
-                if (current?.kind == HomePageKind.NEWS) {
-                    SheetRow(stringResource(R.string.news_sources_label)) { vm.openNewsPicker() }
-                }
-                SheetRow(if (vm.hasEdgePanel(EdgeSide.LEFT)) stringResource(R.string.remove_left_dock) else stringResource(R.string.add_left_dock)) {
-                    vm.toggleEdgePanel(EdgeSide.LEFT)
-                }
-                SheetRow(if (vm.hasEdgePanel(EdgeSide.RIGHT)) stringResource(R.string.remove_right_dock) else stringResource(R.string.add_right_dock)) {
-                    vm.toggleEdgePanel(EdgeSide.RIGHT)
-                }
-                SheetRow(if (vm.hasEdgePanel(EdgeSide.TOP)) stringResource(R.string.remove_top_dock) else stringResource(R.string.add_top_dock)) {
-                    vm.toggleEdgePanel(EdgeSide.TOP)
-                }
-                val pageId = current?.id
-                if (pageId != null) {
-                    SheetRow(if (pageId == vm.storeHomePageId()) "Home page (current)" else "Set as home page") {
-                        vm.setAsHomePage(pageId)
+                HomeMenuPage.Main -> {
+                    val current = vm.homePages.getOrNull(vm.homePageIndex)
+                    SheetRow(stringResource(R.string.wallpaper_menu), Icons.Outlined.Wallpaper) {
+                        page = HomeMenuPage.Wallpaper
+                    }
+                    SheetRow(stringResource(R.string.widgets), Icons.Outlined.Widgets) { vm.openWidgetPicker() }
+                    SheetRow(stringResource(R.string.add_sticky_note), Icons.AutoMirrored.Outlined.StickyNote2) {
+                        vm.createStickyAndEdit()
+                    }
+                    SheetRow(stringResource(R.string.add_shortcut), Icons.AutoMirrored.Outlined.Shortcut) {
+                        vm.openIconMaker()
+                    }
+                    SheetRow(stringResource(R.string.add_new_page_arrow), Icons.AutoMirrored.Outlined.NoteAdd) {
+                        page = HomeMenuPage.AddPage
+                    }
+                    if (current?.kind == HomePageKind.FREQUENT) {
+                        SheetRow(
+                            if (current.frequentSortTop) stringResource(R.string.most_used_top) else stringResource(R.string.most_used_bottom),
+                            Icons.Outlined.SwapVert,
+                        ) { vm.toggleFrequentSort() }
+                    }
+                    if (current?.kind == HomePageKind.NEWS) {
+                        SheetRow(stringResource(R.string.news_sources_label), Icons.Outlined.Newspaper) {
+                            vm.openNewsPicker()
+                        }
+                    }
+                    SheetRow(stringResource(R.string.add_dock_menu), Icons.AutoMirrored.Outlined.ViewSidebar) {
+                        page = HomeMenuPage.Dock
                     }
                 }
             }
@@ -1840,53 +2053,125 @@ fun HomeCustomizeSheet(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                stringResource(R.string.help_system_settings_label),
-                color = LocalMadTheme.current.colors.fg,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(LocalMadTheme.current.colors.secondary)
-                    .clickable { vm.openSystemSettings() }
-                    .padding(horizontal = 8.dp, vertical = 14.dp),
+            SheetAction(
+                label = stringResource(R.string.help_system_settings_label),
+                icon = Icons.Outlined.Settings,
+                tint = c.fg,
+                background = c.secondary,
+                font = chrome.font,
+                shape = chrome.rowOutline,
+                onClick = { vm.openSystemSettings() },
             )
-            Text(
-                stringResource(R.string.launcher_settings),
-                color = LocalMadTheme.current.colors.bg,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(LocalMadTheme.current.colors.primary)
-                    .clickable { vm.openHomeSettings() }
-                    .padding(horizontal = 8.dp, vertical = 14.dp),
+            SheetAction(
+                label = stringResource(R.string.launcher_settings),
+                icon = Icons.Outlined.Tune,
+                tint = c.bg,
+                background = c.primary,
+                font = chrome.font,
+                shape = chrome.rowOutline,
+                onClick = { vm.openHomeSettings() },
             )
         }
     }
 }
 
 @Composable
-private fun SheetRow(label: String, onClick: () -> Unit) {
+private fun SheetLabel(text: String) {
+    val c = LocalMadTheme.current.colors
+    val chrome = com.madlauncher.AppearanceBridge.settings.lookChrome(c)
     Text(
-        label,
-        color = LocalMadTheme.current.colors.fg,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.Medium,
+        text,
+        color = c.muted,
+        fontSize = 12.sp,
+        fontFamily = chrome.font,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.SheetAction(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    background: Color,
+    font: androidx.compose.ui.text.font.FontFamily?,
+    shape: androidx.compose.ui.graphics.Shape,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .clip(shape)
+            .background(background)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            label,
+            color = tint,
+            fontSize = 13.sp,
+            fontFamily = font,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
+    }
+}
+
+@Composable
+private fun SheetRow(
+    label: String,
+    icon: ImageVector? = null,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val c = LocalMadTheme.current.colors
+    val look = com.madlauncher.AppearanceBridge.settings.lookChrome(c)
+    val rowShape = look.rowOutline
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(rowShape)
+            .then(
+                if (look.hairline) {
+                    Modifier.drawBehind {
+                        drawLine(
+                            color = c.fg.copy(alpha = 0.22f),
+                            start = androidx.compose.ui.geometry.Offset(0f, size.height - 1f),
+                            end = androidx.compose.ui.geometry.Offset(size.width, size.height - 1f),
+                            strokeWidth = 1f,
+                        )
+                    }
+                } else if (look.borderWidth > 0.dp && look.border.alpha > 0.01f) {
+                    Modifier.border(look.borderWidth, look.border, rowShape).background(c.card.copy(alpha = 0.35f))
+                } else {
+                    Modifier.background(c.card.copy(alpha = 0.4f))
+                },
+            )
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-    )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        when {
+            leading != null -> leading()
+            icon != null -> Icon(icon, contentDescription = null, tint = c.fg, modifier = Modifier.size(20.dp))
+        }
+        Text(
+            label,
+            color = c.fg,
+            fontSize = 15.sp,
+            fontFamily = look.font,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.weight(1f),
+        )
+    }
 }
 
 @Composable
@@ -1898,6 +2183,7 @@ fun AppContextMenu(
     val menu = vm.appMenu ?: return
     val theme = LocalMadTheme.current
     val c = theme.colors
+    val chrome = vm.displayAppearance.lookChrome(c)
     val special = menu.app.packageName in HomeLayout.specialDock
     val likeDrawer = menu.from == "drawer" || menu.from == "actionbox"
     val canRemove = menu.from != "frequent" &&
@@ -1905,38 +2191,76 @@ fun AppContextMenu(
         vm.dockSlotAt(menu.dockIndex) in HomeLayout.protectedDock)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
-            .background(c.card.copy(alpha = 0.97f))
-            .border(1.dp, c.border, RoundedCornerShape(18.dp))
+            .lookSurface(chrome)
             .padding(10.dp)
             .width(240.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(menu.app.label, color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        if (menu.app.packageName == "actions") {
-            MenuRow(stringResource(R.string.menu_disable)) { vm.disableActionBoxOnDock() }
+        Text(
+            menu.app.label,
+            color = c.fg,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 15.sp,
+            fontFamily = chrome.font,
+        )
+        val edited = menu.itemId?.let { vm.homeItem(it) }
+        if (edited != null && edited.isFolder) {
+            MenuRow(stringResource(R.string.shortcut_edit)) { vm.openShortcutEditor(edited.id) }
+            MenuRow(stringResource(R.string.menu_open)) { vm.openFolder(edited.id); vm.appMenu = null }
+            MenuRow(stringResource(R.string.remove)) { vm.removeFromMenu() }
             MenuRow(stringResource(R.string.cancel)) { vm.appMenu = null }
             return
         }
-        if (menu.app.packageName == "folder" && menu.itemId != null) {
-            MenuRow(stringResource(R.string.menu_open)) { vm.openFolder(menu.itemId); vm.appMenu = null }
-            MenuRow(stringResource(R.string.remove)) { vm.removeFromMenu() }
+        if (edited != null && edited.isShortcut) {
+            MenuRow(stringResource(R.string.shortcut_edit)) { vm.openShortcutEditor(edited.id) }
+            if (canRemove) MenuRow(stringResource(R.string.remove)) { vm.removeFromMenu() }
+            MenuRow(stringResource(R.string.cancel)) { vm.appMenu = null }
+            return
+        }
+        if (menu.app.packageName == "actions") {
+            MenuRow(stringResource(R.string.menu_disable)) { vm.disableActionBoxOnDock() }
             MenuRow(stringResource(R.string.cancel)) { vm.appMenu = null }
             return
         }
         if (canRemove) {
             MenuRow(if (likeDrawer) stringResource(R.string.hide_from_drawer) else stringResource(R.string.remove)) { vm.removeFromMenu() }
         }
+        val agent = com.madlauncher.action.AiAgents.forPackage(menu.app.packageName)
+        val unofficial = com.madlauncher.action.UnofficialApps.isUnofficial(menu.app.packageName)
+        val emptyBang = vm.usesEmptyBang(menu.app.packageName)
+        if (agent != null) {
+            MenuRow(stringResource(R.string.menu_bang_ask, com.madlauncher.action.AiAgents.trigger(agent))) {
+                vm.armAiAsk(menu.app.packageName)
+            }
+            if (vm.appearanceSettings.showAdvanced) {
+                MenuRow(stringResource(R.string.menu_copy_ddg)) { vm.copyAiBangsForDuckDuckGo(menu.app.packageName) }
+            }
+        } else if (
+            !unofficial && (
+                emptyBang ||
+                    menu.app.packageName in BangSearchMarks.packages ||
+                    vm.hasSearchFor(menu.app.packageName)
+                )
+        ) {
+            MenuRow(stringResource(R.string.shortcut_search)) { vm.searchBangFromMenu() }
+        }
+        if (vm.appearanceSettings.showAdvanced &&
+            !unofficial && menu.app.packageName.contains('.') && menu.app.packageName != "com.madlauncher"
+        ) {
+            MenuRow(stringResource(R.string.menu_edit_search)) { vm.openSearchCreator(menu.app) }
+        }
         if (!special) {
             if (likeDrawer) {
                 MenuRow(stringResource(R.string.menu_add_to_dock)) { vm.requestAddToDock(menu.app) }
             }
-            MenuRow(stringResource(R.string.menu_notifications)) {
-                vm.openAppNotifications(menu.app.packageName)
+            val self = LocalContext.current.packageName
+            val ownEntry = com.madlauncher.data.LaunchableApp.isMadSettings(menu.app.packageName, menu.app.activityName, self) ||
+                com.madlauncher.data.LaunchableApp.isActionBoxSettings(menu.app.packageName, menu.app.activityName, self)
+            if (!ownEntry) {
+                MenuRow(stringResource(R.string.edit_icon), onClick = onEditIcon)
+                MenuRow(stringResource(R.string.app_settings)) { vm.openMenuAppSettings() }
+                MenuRow(stringResource(R.string.uninstall), isDestructive = true) { vm.uninstallFromMenu() }
             }
-            MenuRow(stringResource(R.string.edit_icon), onClick = onEditIcon)
-            MenuRow(stringResource(R.string.app_settings)) { vm.openMenuAppSettings() }
-            MenuRow(stringResource(R.string.uninstall), isDestructive = true) { vm.uninstallFromMenu() }
         }
         MenuRow(stringResource(R.string.cancel)) { vm.appMenu = null }
     }
@@ -1944,14 +2268,34 @@ fun AppContextMenu(
 
 @Composable
 private fun MenuRow(label: String, isDestructive: Boolean = false, onClick: () -> Unit) {
-    val c = LocalMadTheme.current.colors
+    val theme = LocalMadTheme.current
+    val c = theme.colors
+    val appearance = com.madlauncher.AppearanceBridge.settings
+    val look = appearance.lookChrome(c)
+    val rowShape = look.rowOutline
     Text(
         label,
         color = if (isDestructive) c.red else c.fg,
+        fontFamily = look.font,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(c.bg)
+            .clip(rowShape)
+            .then(
+                if (look.hairline) {
+                    Modifier.drawBehind {
+                        drawLine(
+                            color = c.fg.copy(alpha = 0.22f),
+                            start = androidx.compose.ui.geometry.Offset(0f, size.height - 1f),
+                            end = androidx.compose.ui.geometry.Offset(size.width, size.height - 1f),
+                            strokeWidth = 1f,
+                        )
+                    }
+                } else if (look.borderWidth > 0.dp && look.border.alpha > 0.01f) {
+                    Modifier.border(look.borderWidth, look.border, rowShape).background(c.card.copy(alpha = 0.35f))
+                } else {
+                    Modifier.background(c.card.copy(alpha = 0.4f))
+                },
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
     )
@@ -1986,14 +2330,17 @@ fun DragGhost(vm: LauncherViewModel, root: LayoutCoordinates?, modifier: Modifie
                     runCatching { android.graphics.BitmapFactory.decodeFile(path) }.getOrNull()
                 }
             }
+        val glyph = source?.activityName?.let { shortcutGlyph(it) }
         if (shortcutIcon != null) {
             androidx.compose.foundation.Image(
                 bitmap = shortcutIcon.asImageBitmap(),
                 contentDescription = source?.title,
                 modifier = Modifier
                     .size(iconSize)
-                    .clip(RoundedCornerShape(14.dp)),
+                    .clip(lookCorner()),
             )
+        } else if (glyph != null) {
+            ShortcutGlyphFace(glyph, source?.title.orEmpty(), iconSize)
         } else {
             DesktopIcon(vm, hold.app, iconSize)
         }

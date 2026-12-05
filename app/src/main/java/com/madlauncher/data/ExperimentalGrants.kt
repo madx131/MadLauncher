@@ -12,15 +12,11 @@ object ExperimentalGrants {
     const val A11Y = "a11y"
     const val USAGE = "usage"
 
-    enum class Feature { MAD_WINDOWS, NAV_SHORTCUTS, MAD_RECENTS }
+    enum class Feature { NAV_SHORTCUTS, MAD_RECENTS }
 
     fun missing(context: Context, grants: GrantState, feature: Feature): List<String> {
         val out = mutableListOf<String>()
         when (feature) {
-            Feature.MAD_WINDOWS -> {
-                if (!grants.notificationListener) out += NLS
-                if (!grants.overlay) out += OVERLAY
-            }
             Feature.NAV_SHORTCUTS -> {
                 if (!MadOsRuntime.isMadOs(context) && !grants.accessibility) out += A11Y
                 if (!grants.overlay) out += OVERLAY

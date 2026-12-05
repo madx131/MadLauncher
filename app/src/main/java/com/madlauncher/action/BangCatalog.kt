@@ -24,6 +24,8 @@ object BangCatalog {
 
     val count: Int get() = all.size
 
+    fun entries(): List<BangEntry> = all
+
     fun load(text: String) {
         val parsed = parse(text)
         all = parsed

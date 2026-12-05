@@ -53,7 +53,7 @@ object ActionBoxModules {
             name = R.string.about_module_translate,
             role = R.string.about_module_translate_role,
             source = R.string.about_module_translate_source,
-            url = "https://github.com/googlesamples/mlkit",
+            url = "https://translate.google.com/",
         ),
     )
 }

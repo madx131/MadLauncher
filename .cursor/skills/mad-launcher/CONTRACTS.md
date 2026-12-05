@@ -5,7 +5,7 @@ Invariants for `main`. A change that breaks one is a regression, not a style pre
 ## Invariants
 
 1. **Nav shortcuts**  
-   Off by default (`experimentalNavShortcuts`). No overlays and no MAD intercept until Settings → Extras → Experimental is turned on. Placement data is kept. When on: overlay taps open the **system** notification shade / extended Quick Settings (double-swipe) unless MAD windows Experimental is also on. MAD Messages / System & apps / Quick Settings windows stay behind Settings → Extras → Experimental (off by default). When MAD windows is on, taps open MAD floating windows and must not *only* open the stock shade. Recents / Overview is the **system** screen until Settings → Extras → Experimental → MAD Recents window is on (`experimentalMadRecents`, off by default).
+   Off by default (`experimentalNavShortcuts`). No overlays and no MAD intercept until Settings → Extras → Experimental is turned on. Placement data is kept. When on: overlay taps open the **system** notification shade / extended Quick Settings (double-swipe). Recents / Overview is the **system** screen until Settings → Extras → Experimental → MAD Recents window is on (`experimentalMadRecents`, off by default).
 
 2. **Shade ↔ MAD share keys**  
    Dismiss / mark-read in MAD cancels the same notification `key` in the shade. Shade remove clears MAD. Badges = **active** + `Ranking.canShowBadge` only (never snooze ghosts).
@@ -26,17 +26,17 @@ Invariants for `main`. A change that breaks one is a regression, not a style pre
    `@` messaging + email (open chat), `!` social (open composer), `:` searchable (curated + dynamic `SearchableInfo` discovery).
 
 8. **Wallpaper + theme**  
-   Wallpaper pick prefers system crop-and-set when available; MAD fill / no-parallax still applies after. Palettes are **System** (Android colors), **Nord**, and **Wallpaper**. Wallpaper palette seeds surfaces; MAD accent remains primary/accent. Light/dark follows the **system** night mode (no MAD-only Dark/Light override).
+   Wallpaper pick prefers system crop-and-set when available; MAD fill / no-parallax still applies after. Palettes are **System** (Android colors) and **Wallpaper**. Wallpaper theme is sampled from the whole image: surfaces follow the large regions (a speck of color is ignored), the second surface is the other hue in the picture, and buttons use a vivid color only when that color covers part of the picture. The MAD accent does not replace those colors. System light/dark follows the phone; Wallpaper light/dark follows the image. A wallpaper set from another app (Photos, a live wallpaper) asks before the theme updates. Yes samples the new picture and switches the palette to Wallpaper. No leaves the current theme.
 
 ## 15-minute phone smoke (`855db4bc`)
 
 1. Accessibility + NLS enabled. Nav overlays stay hidden until Settings → Extras → Experimental → Nav bar shortcuts is on; then 2 overlays visible in another app.  
-2. Bell → system notification shade (Experimental off). With Experimental on: MAD Notifications; dismiss one → shade + badge update.  
-3. Gear → extended Quick Settings shade (Experimental off). With Experimental on: MAD QS; Sound cycles; cell = mobile data.  
+2. Default left nav button → system notification shade. Dismiss one in the shade → MadGlance badge update.  
+3. Default right nav button → extended Quick Settings shade. Sound cycles; cell = mobile data.  
 4. Message → badge; open app → clears.  
 5. Widget: tap / swipe page / long-press edit. Third-party widgets stay visible after a page change.  
 6. Settings → Icons → shape + pack apply immediately to home/dock/drawer. Long-press wallpaper menu has System settings next to Launcher Settings.  
-7. Themes: System / Nord / Wallpaper; light/dark follows system; Wallpaper + accent still brand-colored.  
+7. Themes: System / Wallpaper. System follows the phone’s light/dark. Wallpaper follows the whole picture, not the accent chip.  
 8. Set wallpaper → system crop (or MAD fallback) → palette refreshes.  
 9. ActionBox `:yt` / discovered `:` targets still work.
 

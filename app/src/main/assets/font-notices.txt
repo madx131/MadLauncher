@@ -1,0 +1,13 @@
+MAD bundles these faces under the SIL Open Font License 1.1 (font-license-ofl.txt).
+
+Paper: Libre Baskerville. Copyright 2012 The Libre Baskerville Project Authors.
+Glass and the Default mix: Outfit. Copyright 2021 The Outfit Project Authors.
+Signal: Share Tech Mono. Copyright 2012 Carrois Type Design, Ralph du Carrois.
+Ink: Newsreader. Copyright 2020 The Newsreader Project Authors.
+Shelf: Nunito. Copyright 2014 The Nunito Project Authors.
+Bloom: Quicksand. Copyright 2019 The Quicksand Project Authors.
+8-bit: Silkscreen. Copyright 2001 The Silkscreen Project Authors.
+16-bit: VT323. Copyright 2011 The VT323 Project Authors.
+32-bit: Sora. Copyright 2019 The Sora Project Authors.
+64-bit: Figtree. Copyright 2022 The Figtree Project Authors.
+Mono mix: IBM Plex Mono. Copyright 2017 IBM Corp.

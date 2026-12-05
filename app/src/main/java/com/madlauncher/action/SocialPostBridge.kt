@@ -8,7 +8,7 @@ import com.madlauncher.a11y.OttSocialPostBridge
 import com.madlauncher.a11y.OttSocialSendLearn
 import com.madlauncher.data.PermissionChecker
 
-/** Routes Action Box `!` — open the app composer (Facebook/Instagram: tap the field, no fill). */
+/** Routes Action Box `post` — open the app composer (Facebook/Instagram: tap the field, no fill). */
 object SocialPostBridge {
     fun place(context: Context, app: InstalledActionApp, body: String): PostResult =
         place(context, app.packageName, body)
@@ -16,6 +16,7 @@ object SocialPostBridge {
     fun place(context: Context, packageName: String, body: String): PostResult {
         val text = body.trim()
         if (isX(packageName)) return openXPost(context, packageName, text)
+        if (isMeta(packageName)) return metaPost(context, packageName, text)
         if (parkedInApp(packageName)) return parkedPost(context, packageName, text)
         if (text.isBlank()) return openComposer(context, packageName)
         if (needsA11yCompose(context, packageName) && PermissionChecker.isAccessibilityEnabled(context)) {
@@ -30,14 +31,11 @@ object SocialPostBridge {
         return PostResult.Started
     }
 
-    /** `!` after picking an app: land on the compose field. Does not insert or send. */
+    /** `post` after picking an app: land on the compose field. Does not insert or send. */
     fun openComposer(context: Context, packageName: String): PostResult {
         if (isX(packageName)) return openXPost(context, packageName, "")
+        if (isMeta(packageName)) return metaPost(context, packageName, "")
         if (parkedInApp(packageName)) return parkedPost(context, packageName, "")
-        val pkg = packageName.lowercase()
-        if (isFacebook(pkg) || isInstagram(pkg)) {
-            return openMetaComposer(context, packageName)
-        }
         if (PermissionChecker.isAccessibilityEnabled(context) && usesA11yCompose(packageName)) {
             OttSocialPostBridge.begin(context, packageName, "")
             if (OttSocialPostBridge.pending != null) return PostResult.Automating
@@ -48,6 +46,28 @@ object SocialPostBridge {
             context.startActivity(launch)
             PostResult.Started
         }.getOrDefault(PostResult.Failed)
+    }
+
+    /**
+     * Facebook and Instagram open in the app (tap What's on your mind / Create).
+     * The website is used only when Experimental → Open in browser is on for that app.
+     * Other networks with a site composer stay parked.
+     */
+    private fun metaPost(context: Context, packageName: String, text: String): PostResult {
+        if (ReusedBrowser.enabled(context, packageName, SocialBrowserApps.BrowserCommand.POST)) {
+            return parkedPost(context, packageName, text)
+        }
+        if (text.isNotBlank() && PermissionChecker.isAccessibilityEnabled(context)) {
+            OttSocialPostBridge.begin(context, packageName, text)
+            return PostResult.Automating
+        }
+        if (text.isNotBlank()) copyPost(context, text)
+        val opened = openMetaComposer(context, packageName)
+        return when {
+            opened == PostResult.Failed -> PostResult.Failed
+            text.isBlank() -> opened
+            else -> PostResult.PasteManual
+        }
     }
 
     /**
@@ -179,6 +199,11 @@ object SocialPostBridge {
             context.startActivity(launch)
             PostResult.Started
         }.getOrDefault(PostResult.Failed)
+    }
+
+    private fun isMeta(packageName: String): Boolean {
+        val pkg = packageName.lowercase()
+        return isFacebook(pkg) || isInstagram(pkg)
     }
 
     private fun isFacebook(pkg: String): Boolean =

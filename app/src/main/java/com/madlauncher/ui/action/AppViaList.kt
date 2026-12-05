@@ -32,6 +32,7 @@ import com.madlauncher.R
 import com.madlauncher.action.InstalledActionApp
 import com.madlauncher.ui.AppIcon
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun AppViaList(
@@ -100,9 +101,9 @@ fun AppViaTile(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(lookCorner())
             .background(app.color.copy(alpha = 0.12f))
-            .border(1.dp, app.color.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            .border(1.dp, app.color.copy(alpha = 0.35f), lookCorner())
             .then(
                 if (onLongPress != null) {
                     Modifier.combinedClickable(onClick = onSelect, onLongClick = onLongPress)
@@ -113,7 +114,13 @@ fun AppViaTile(
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AppIcon(drawable = app.icon, contentDescription = app.name, size = 28.dp, corner = 8.dp)
+        AppIcon(
+            drawable = app.icon,
+            contentDescription = app.name,
+            size = 28.dp,
+            corner = 8.dp,
+            packageName = app.packageName,
+        )
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(app.name, color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -133,9 +140,9 @@ fun ActionCta(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(lookCorner())
             .background(if (enabled) color.copy(alpha = 0.18f) else LocalMadTheme.current.colors.secondary)
-            .border(1.dp, color.copy(alpha = if (enabled) 0.45f else 0.15f), RoundedCornerShape(14.dp))
+            .border(1.dp, color.copy(alpha = if (enabled) 0.45f else 0.15f), lookCorner())
             .clickable(enabled = enabled, onClick = onClick)
             .focusProperties { canFocus = false }
             .padding(14.dp),

@@ -36,9 +36,8 @@ data class GrantState(
 ) {
     val requiredDone: Boolean
         get() {
-            // Overlay / Accessibility are experimental (nav shortcuts, MAD windows)
-            // and are requested only when those features are turned on — not on first setup.
-            return defaultHome && notificationListener && contacts && postNotifications && battery
+            // Accessibility is optional: nav-bar buttons and the power menu shortcut.
+            return defaultHome && notificationListener && contacts && postNotifications
         }
 }
 
@@ -86,13 +85,30 @@ object PermissionChecker {
     }
 
     fun isAccessibilityEnabled(context: Context): Boolean {
+        val cls = MadAccessibilityService::class.java.name
+        val component = ComponentName(context, MadAccessibilityService::class.java)
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ).orEmpty()
+        val turnedOn = enabled.split(':').any { token ->
+            val name = token.trim()
+            name.equals(component.flattenToString(), ignoreCase = true) ||
+                name.equals(component.flattenToShortString(), ignoreCase = true) ||
+                name.endsWith(cls)
+        }
+        if (turnedOn) return true
         val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-        val want = MadAccessibilityService::class.java.name
         val lists = listOf(
             am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_GENERIC),
             am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK),
         )
-        return lists.any { list -> list.any { it.resolveInfo.serviceInfo.name == want } }
+        return lists.any { list ->
+            list.any { info ->
+                val service = info.resolveInfo?.serviceInfo ?: return@any false
+                service.name == cls || service.packageName == context.packageName && service.name.endsWith("MadAccessibilityService")
+            }
+        }
     }
 
     fun accessibilitySettings(context: Context): Intent {

@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
-import com.madlauncher.action.ActionApps
 import java.text.DateFormat
 import java.util.Date
 
@@ -32,7 +31,6 @@ object SmsInboxMonitor {
             stop(app)
             return
         }
-        MessagingAppRegistry.refresh(app, ActionApps(app))
         if (observer == null) {
             observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
@@ -57,7 +55,7 @@ object SmsInboxMonitor {
     fun refresh(context: Context) {
         val app = context.applicationContext
         if (!hasReadSms(app)) return
-        MessagingAppRegistry.refresh(app, ActionApps(app))
+        if (MessagingAppRegistry.smsPackages.isEmpty()) return
 
         val threads = queryRecentThreads(app)
         val unreadThreads = queryUnreadThreads(app)

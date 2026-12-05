@@ -21,7 +21,7 @@ object DefaultCommandApps {
                 context,
                 Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=test")),
             )
-            ActionAppKind.Notes, ActionAppKind.Translator, ActionAppKind.Ai -> null
+            ActionAppKind.Notes, ActionAppKind.Translator, ActionAppKind.Ai, ActionAppKind.Game -> null
             ActionAppKind.Contacts -> firstReliableHandler(
                 context,
                 Intent(Intent.ACTION_INSERT).setType("vnd.android.cursor.dir/contact"),

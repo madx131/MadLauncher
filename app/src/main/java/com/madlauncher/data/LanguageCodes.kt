@@ -81,7 +81,7 @@ object LanguageCodes {
 
     private val knownT: Set<String> = iso1ToT.values.toSet() + setOf("eng", "heb", "ind", "fil")
 
-    /** Packs shipped in the app. English is strings.xml, not a file. */
+    /** Hebrew and Russian ship in the APK. Later languages will be a separate addon. */
     val shippedPacks: Set<String> = setOf("heb.json", "rus.json")
 
     fun isShippedPack(fileName: String): Boolean =

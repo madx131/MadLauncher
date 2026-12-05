@@ -1,8 +1,10 @@
 package com.madlauncher.action
 
+import com.madlauncher.data.LanguageCommandPack
+
 /**
  * Spoken Action Box phrases become the compact command that gets typed and run.
- * "one" → `1`. "message mom" → `msg+mom`.
+ * "one" → `1`. "message mom" → `msg+mom`. Pack number words win over English.
  */
 object VoiceCommandNormalizer {
     private val numberWords = mapOf(
@@ -49,10 +51,14 @@ object VoiceCommandNormalizer {
             .trim()
         if (cleaned.isEmpty()) return ""
         val lower = cleaned.lowercase()
+        LanguageCommandPack.numberWords[lower]?.let { return it }
         numberWords[lower]?.let { return it }
         val words = lower.split(' ')
-        if (words.all { it in numberWords }) {
-            return words.joinToString("") { numberWords.getValue(it) }
+        if (words.all { digitFor(it) != null }) {
+            return words.joinToString("") { digitFor(it)!! }
+        }
+        LanguageCommandPack.calcExpression(cleaned, packOnly = true)?.let { body ->
+            return if (body.isEmpty()) "calc " else body
         }
         val aliasHit = CommandAliases.matchDetailed(cleaned) ?: return cleaned
         val target = AliasTarget.entries.firstOrNull { t ->
@@ -74,7 +80,27 @@ object VoiceCommandNormalizer {
             is ActionCommand.ContactLookup -> cmd.filter
             else -> ""
         }.trim()
+        val rewritten = when (target) {
+            AliasTarget.Reminder, AliasTarget.Schedule -> LanguageCommandPack.rewrite("time", payload)
+            AliasTarget.Translate -> LanguageCommandPack.rewrite("translate", payload)
+            AliasTarget.Nav -> CommandDetector.stripNavToPrefix(LanguageCommandPack.stripLead("nav", payload))
+            AliasTarget.Chat, AliasTarget.Email, AliasTarget.Call, AliasTarget.Video ->
+                LanguageCommandPack.stripLead("recipient", payload)
+            else -> payload
+        }
         val short = shortAlias(target)
-        return if (payload.isEmpty()) short else "$short+$payload"
+        val head = when (target) {
+            AliasTarget.Reminder -> if (rewritten != payload) "reminder" else short
+            AliasTarget.Schedule -> if (rewritten != payload) "schedule" else short
+            AliasTarget.Translate -> if (rewritten != payload) "translate" else short
+            else -> short
+        }
+        if (rewritten.isEmpty()) return head
+        val spell = rewritten != payload &&
+            target in setOf(AliasTarget.Reminder, AliasTarget.Schedule, AliasTarget.Translate)
+        return if (spell) "$head $rewritten" else "$head+$rewritten"
     }
+
+    private fun digitFor(word: String): String? =
+        LanguageCommandPack.numberWords[word] ?: numberWords[word]
 }

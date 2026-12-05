@@ -10,16 +10,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import com.madlauncher.ui.theme.MadSwitch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +40,7 @@ import com.madlauncher.ui.GlancePreview
 import com.madlauncher.ui.MultiPreview
 import com.madlauncher.ui.glanceElementShort
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun GlanceSettingsPage(vm: LauncherViewModel) {
@@ -55,19 +55,31 @@ fun GlanceSettingsPage(vm: LauncherViewModel) {
         Text(stringResource(R.string.glance_preview), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         GlancePreview(vm, Modifier.fillMaxWidth().height(210.dp))
         Text(stringResource(R.string.glance_preview_hint), color = c.muted, fontSize = 12.sp)
-        Column(
+        SliderScrollColumn(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(stringResource(R.string.glance_elements), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             s.order.forEach { id ->
                 val on = id in s.enabled
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(glanceElementLabel(id), color = c.fg, fontSize = 15.sp, modifier = Modifier.weight(1f))
-                    Switch(checked = on, onCheckedChange = { vm.setGlanceElement(id, it) })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(glanceElementLabel(id), color = c.fg, fontSize = 15.sp)
+                        if (id == GlanceElements.UNREAD) {
+                            Text(
+                                if (on) {
+                                    stringResource(R.string.settings_experimental_widget_badges_on)
+                                } else {
+                                    stringResource(R.string.settings_experimental_widget_badges_off)
+                                },
+                                color = c.muted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                    MadSwitch(checked = on, onCheckedChange = { vm.setGlanceElement(id, it) })
                 }
                 if (on) {
                     Row(
@@ -102,14 +114,34 @@ fun GlanceSettingsPage(vm: LauncherViewModel) {
                             }
                         }
                     }
+                    val fallback = glanceElementFallback(id, c.fg, c.primary, c.muted)
+                    AccentColorPicker(
+                        selectedArgb = s.colors[id] ?: (fallback.toArgb().toLong() and 0xFFFFFFFFL),
+                        onPick = { argb -> vm.patchGlance { it.copy(colors = it.colors + (id to argb)) } },
+                        title = glanceElementColorTitle(id),
+                        subtitle = glanceElementColorCaption(id),
+                    )
                 }
+            }
+            Text(stringResource(R.string.glance_place_separate), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            GlanceElements.all.forEach { id ->
+                Text(
+                    stringResource(R.string.glance_place_one, glanceElementLabel(id)),
+                    color = c.primary,
+                    fontSize = 15.sp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(lookCorner())
+                        .clickable { vm.addWidget(GlanceElements.homeWidgetId(id)) }
+                        .padding(vertical = 8.dp),
+                )
             }
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.glance_background), color = c.fg, fontSize = 15.sp)
                     Text(stringResource(R.string.glance_background_sub), color = c.muted, fontSize = 12.sp)
                 }
-                Switch(checked = s.background, onCheckedChange = { on -> vm.patchGlance { it.copy(background = on) } })
+                MadSwitch(checked = s.background, onCheckedChange = { on -> vm.patchGlance { it.copy(background = on) } })
             }
             if (s.background) {
                 AccentColorPicker(
@@ -120,7 +152,7 @@ fun GlanceSettingsPage(vm: LauncherViewModel) {
                 )
             }
             Text(stringResource(R.string.glance_alpha), color = c.fg, fontSize = 14.sp)
-            Slider(
+            MadSlider(
                 value = s.alpha,
                 onValueChange = { value -> vm.patchGlance { it.copy(alpha = value) } },
                 valueRange = 0.05f..1f,
@@ -175,7 +207,7 @@ fun MultiWidgetSettingsPage(vm: LauncherViewModel) {
                     fontSize = 15.sp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(lookCorner())
                         .clickable { vm.addAppWidgetToMulti(item.id, entry) }
                         .padding(vertical = 8.dp),
                 )
@@ -186,7 +218,7 @@ fun MultiWidgetSettingsPage(vm: LauncherViewModel) {
                 Text(stringResource(R.string.glance_background), color = c.fg, fontSize = 15.sp)
                 Text(stringResource(R.string.glance_background_sub), color = c.muted, fontSize = 12.sp)
             }
-            Switch(
+            MadSwitch(
                 checked = board.background,
                 onCheckedChange = { on -> vm.patchMulti(item.id) { it.copy(background = on) } },
             )
@@ -200,12 +232,18 @@ fun MultiWidgetSettingsPage(vm: LauncherViewModel) {
             )
         }
         Text(stringResource(R.string.glance_alpha), color = c.fg, fontSize = 14.sp)
-        Slider(
+        MadSlider(
             value = board.alpha,
             onValueChange = { value -> vm.patchMulti(item.id) { it.copy(alpha = value) } },
             valueRange = 0.05f..1f,
         )
     }
+}
+
+internal fun glanceElementFallback(id: String, fg: Color, primary: Color, muted: Color): Color = when (id) {
+    GlanceElements.CLOCK -> fg
+    GlanceElements.DATE -> primary
+    else -> muted
 }
 
 @Composable
@@ -316,7 +354,7 @@ private fun ElementTypeControls(
         onPick = { weight -> onChange(type.copy(weight = weight)) },
     )
     Text(stringResource(R.string.glance_font_size), color = c.muted, fontSize = 12.sp)
-    Slider(
+    MadSlider(
         value = type.scale,
         onValueChange = { value -> onChange(type.copy(scale = value)) },
         valueRange = 0.6f..2f,
@@ -331,7 +369,7 @@ private fun AddChip(label: String, onClick: () -> Unit) {
         color = c.fg,
         fontSize = 13.sp,
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
     )
@@ -354,7 +392,7 @@ private fun <T> StyleRow(options: List<Pair<T, Int>>, selected: T, onPick: (T) -
                         fontSize = 13.sp,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(lookCorner())
                             .background(if (on) c.primary.copy(alpha = 0.35f) else c.secondary)
                             .clickable { onPick(value) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -367,11 +405,29 @@ private fun <T> StyleRow(options: List<Pair<T, Int>>, selected: T, onPick: (T) -
 }
 
 @Composable
-private fun glanceElementLabel(id: String): String = when (id) {
+internal fun glanceElementColorTitle(id: String): String = when (id) {
+    GlanceElements.UNREAD -> stringResource(R.string.glance_color_unread_title)
+    else -> glanceElementLabel(id)
+}
+
+@Composable
+internal fun glanceElementColorCaption(id: String): String = when (id) {
+    GlanceElements.CLOCK -> stringResource(R.string.glance_color_clock)
+    GlanceElements.DATE -> stringResource(R.string.glance_color_date)
+    GlanceElements.WEATHER -> stringResource(R.string.glance_color_weather)
+    GlanceElements.UNREAD -> stringResource(R.string.glance_color_unread)
+    GlanceElements.BATTERY -> stringResource(R.string.glance_color_battery)
+    GlanceElements.CPU -> stringResource(R.string.glance_color_cpu)
+    GlanceElements.RAM -> stringResource(R.string.glance_color_ram)
+    else -> stringResource(R.string.glance_element_color_sub)
+}
+
+@Composable
+internal fun glanceElementLabel(id: String): String = when (id) {
     GlanceElements.CLOCK -> stringResource(R.string.glance_element_clock)
     GlanceElements.DATE -> stringResource(R.string.glance_element_date)
     GlanceElements.WEATHER -> stringResource(R.string.glance_element_weather)
-    GlanceElements.UNREAD -> stringResource(R.string.glance_element_unread)
+    GlanceElements.UNREAD -> stringResource(R.string.settings_experimental_widget_badges) + " (experimental)"
     GlanceElements.BATTERY -> stringResource(R.string.glance_element_battery)
     GlanceElements.CPU -> stringResource(R.string.glance_element_cpu)
     GlanceElements.RAM -> stringResource(R.string.glance_element_ram)

@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 /** Glance-style side-by-side option chips in pairs. */
 @Composable
@@ -35,7 +36,7 @@ fun <T> SettingsStyleRow(options: List<Pair<T, Int>>, selected: T, onPick: (T) -
                         fontSize = 13.sp,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(lookCorner())
                             .background(if (on) c.primary.copy(alpha = 0.35f) else c.secondary)
                             .clickable { onPick(value) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),

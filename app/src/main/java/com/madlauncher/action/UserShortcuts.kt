@@ -70,6 +70,20 @@ data class UserShortcut(
 ) {
     val isCombo: Boolean get() = kind == UserShortcutKind.COMBO && combo != null
 
+    /** Home icon and command title. A phrase like `1` stays the thing you type. */
+    fun homeLabel(appLabel: String): String {
+        val who = contact?.name?.trim()?.ifBlank { contact?.phone?.trim() }.orEmpty()
+        if (isCombo && who.isNotBlank()) {
+            return when (combo) {
+                UserShortcutCombo.CHAT -> "$appLabel to $who"
+                UserShortcutCombo.CALL -> "Call $who"
+                UserShortcutCombo.VIDEO -> "Video $who"
+                UserShortcutCombo.SOCIAL, null -> appLabel
+            }
+        }
+        return appLabel.ifBlank { phrases.firstOrNull().orEmpty() }
+    }
+
     fun withPhrase(phrase: String): UserShortcut {
         val word = UserShortcuts.normalizePhrase(phrase) ?: return this
         if (phrases.any { it.equals(word, ignoreCase = true) }) return this

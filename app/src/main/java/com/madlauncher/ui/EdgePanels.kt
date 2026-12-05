@@ -37,6 +37,7 @@ import com.madlauncher.data.EdgePanel
 import com.madlauncher.data.EdgeSide
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun EdgePanels(vm: LauncherViewModel, modifier: Modifier = Modifier) {
@@ -117,7 +118,7 @@ private fun BoxScope.SideEdge(
                     modifier = Modifier
                         .width(28.dp)
                         .height(4.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(lookCorner())
                         .background(theme.colors.primary.copy(alpha = 0.5f))
                         .clickable { vm.toggleEdgeExpanded(panel.side) },
                 )
@@ -159,10 +160,10 @@ private fun BoxScope.TopEdge(vm: LauncherViewModel, panel: EdgePanel) {
                 .align(Alignment.TopCenter)
                 .padding(top = 8.dp)
                 .height(thickness)
-                .shadow(12.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp))
+                .shadow(12.dp, lookCorner())
+                .clip(lookCorner())
                 .background(theme.colors.card.copy(alpha = 0.96f))
-                .border(1.dp, theme.colors.border, RoundedCornerShape(18.dp))
+                .border(1.dp, theme.colors.border, lookCorner())
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +176,7 @@ private fun BoxScope.TopEdge(vm: LauncherViewModel, panel: EdgePanel) {
                     modifier = Modifier
                         .width(4.dp)
                         .height(28.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(lookCorner())
                         .background(theme.colors.primary.copy(alpha = 0.5f))
                         .clickable { vm.toggleEdgeExpanded(panel.side) },
                 )
@@ -218,6 +219,7 @@ private fun EdgeSlot(vm: LauncherViewModel, side: EdgeSide, index: Int, iconSize
                     coordinates = coords,
                     onPositioned = { coords = it },
                     onTap = { vm.launchApp(app) },
+                    onMenu = { vm.showIconMenu(app, "edge", dockIndex = index, edgeSide = side) },
                     onHoldStart = {
                         vm.beginAppHold(app, "edge", dockIndex = index, edgeSide = side)
                     },

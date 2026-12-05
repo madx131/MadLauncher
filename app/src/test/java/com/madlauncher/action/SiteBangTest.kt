@@ -25,9 +25,7 @@ class SiteBangTest {
         val wiki = SearchableApps.parseWebBang("!w paris", emptyList())
         assertEquals("Wikipedia", wiki?.first?.displayName)
         assertEquals("paris", wiki?.second)
-        val urban = SearchableApps.parseWebBang("!ud yeet", emptyList())
-        assertEquals("Urban Dictionary", urban?.first?.displayName)
-        assertEquals("yeet", urban?.second)
+        assertNull(SearchableApps.parseWebBang("!ud yeet", emptyList()))
         assertNull(SearchableApps.parseWebBang("!yt", emptyList()))
     }
 

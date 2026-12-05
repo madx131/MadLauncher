@@ -54,6 +54,7 @@ import com.madlauncher.notif.NotificationHub
 import com.madlauncher.ui.theme.LocalMadTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.madlauncher.ui.theme.lookCorner
 
 /** System & apps list — used inside the unified Notifications window. */
 @Composable
@@ -145,7 +146,7 @@ private fun SystemAlertRow(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp)),
+            .clip(lookCorner()),
     ) {
         Row(
             modifier = Modifier
@@ -174,7 +175,7 @@ private fun SystemAlertRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .offset { IntOffset(offsetX.roundToInt(), 0) }
-                .clip(RoundedCornerShape(12.dp))
+                .clip(lookCorner())
                 .background(LocalMadTheme.current.colors.bg.copy(alpha = alpha))
                 .pointerInput(item.key) {
                     detectHorizontalDragGestures(
@@ -258,15 +259,15 @@ private fun PersistentAppRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(LocalMadTheme.current.colors.bg)
-            .border(1.dp, LocalMadTheme.current.colors.border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .border(1.dp, LocalMadTheme.current.colors.border.copy(alpha = 0.5f), lookCorner())
             .padding(10.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(lookCorner())
                 .clickable(onClick = onOpen),
             verticalAlignment = Alignment.CenterVertically,
         ) {

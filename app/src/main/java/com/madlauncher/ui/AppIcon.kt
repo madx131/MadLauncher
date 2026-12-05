@@ -16,14 +16,22 @@ import android.graphics.drawable.ScaleDrawable
 import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
@@ -43,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import com.madlauncher.data.IconBadgeStyle
+import com.madlauncher.data.IconFinishId
 import com.madlauncher.data.IconStyleStore
 import com.madlauncher.R
 import com.madlauncher.data.IconShapeId
@@ -56,6 +65,11 @@ import android.graphics.Path as AndroidPath
 import kotlin.math.max
 import kotlin.math.min
 import android.graphics.Color as AndroidColor
+import com.madlauncher.ui.theme.controlShape
+import com.madlauncher.ui.theme.lookCorner
+import com.madlauncher.ui.theme.paperGrain
+import com.madlauncher.ui.theme.plateRivets
+import com.madlauncher.ui.theme.fakeShine
 
 internal data class IconMaskMode(
     val shape: Shape,
@@ -109,6 +123,7 @@ fun AppIcon(
     corner: Dp = 10.dp,
     packageName: String? = null,
     activityName: String? = null,
+    showFriendlyMark: Boolean = true,
 ) {
     val theme = LocalMadTheme.current
     val density = LocalDensity.current
@@ -117,12 +132,13 @@ fun AppIcon(
         with(density) { size.roundToPx() }.coerceIn(48, 256)
     }
     val bgAlpha = theme.iconBgAlpha.coerceIn(0f, 1f)
+    val finish = theme.iconFinish
     val stylePath = packageName?.let { IconStyleStore.iconPath(it, activityName) }
     val mask = rememberIconMask(styleArt = stylePath != null)
-    val bmp = remember(drawable, px, mask.key, bgAlpha, packageName, activityName, stylePath) {
+    val bmp = remember(drawable, px, mask.key, bgAlpha, packageName, activityName, stylePath, finish) {
         val decoded = stylePath?.let { BitmapFactory.decodeFile(it) }
         val source = if (decoded != null) BitmapDrawable(context.resources, decoded) else drawable
-        rasterizeForMadShape(
+        val raster = rasterizeForMadShape(
             context,
             source,
             px,
@@ -135,22 +151,128 @@ fun AppIcon(
             packageName,
             activityName,
         )
+        if (finish == IconFinishId.EINK && raster != null) posterizeKaleido(raster) else raster
     }
-    if (bmp != null) {
-        Image(
-            bitmap = bmp.asImageBitmap(),
-            contentDescription = contentDescription,
-            contentScale = if (mask.adaptiveInset) ContentScale.Fit else ContentScale.Crop,
-            modifier = Modifier
-                .size(size)
-                .then(if (mask.adaptiveInset) Modifier else Modifier.clip(mask.shape)),
+    val finishMod = when (finish) {
+        IconFinishId.SHINE -> Modifier.fakeShine()
+        IconFinishId.RIVET -> Modifier.plateRivets(
+            Color(0xFF8A9098),
+            inset = size * 0.14f,
+            radius = size * 0.05f,
         )
+        IconFinishId.EINK -> Modifier.paperGrain()
+        IconFinishId.PLAIN -> Modifier
+    }
+    val marksOn = showFriendlyMark && BangSearchMarks.shown
+    val emptyBang = marksOn && packageName != null && packageName in BangSearchMarks.emptyPackages
+    val friendly = marksOn && !emptyBang && packageName != null && packageName in BangSearchMarks.packages
+    Box(modifier = Modifier.size(size).then(if (mask.adaptiveInset) Modifier else Modifier.clip(mask.shape)).then(finishMod)) {
+        if (bmp != null) {
+            Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = contentDescription,
+                contentScale = if (mask.adaptiveInset) ContentScale.Fit else ContentScale.Crop,
+                modifier = Modifier
+                    .size(size)
+                    .then(if (mask.adaptiveInset) Modifier else Modifier.clip(mask.shape)),
+            )
+        } else {
+            Box(
+                modifier = Modifier
+                    .size(size)
+                    .then(if (mask.adaptiveInset) Modifier else Modifier.clip(mask.shape))
+                    .background(theme.colors.primary),
+            )
+        }
+        if (emptyBang) {
+            FriendlyMark(Modifier.align(Alignment.BottomEnd), size, BangSearchMarks.emptyColor)
+        } else if (friendly) {
+            FriendlyMark(Modifier.align(Alignment.BottomEnd), size)
+        }
+    }
+}
+
+private val kaleidoPigments = intArrayOf(
+    0xFF1A1A1A.toInt(),
+    0xFFF4F1EA.toInt(),
+    0xFFD23B2F.toInt(),
+    0xFFE0B000.toInt(),
+    0xFF2F5FD0.toInt(),
+    0xFF2E8B45.toInt(),
+)
+
+/** Snap each pixel to the six Kaleido pigments. Alpha stays. */
+private fun posterizeKaleido(source: Bitmap): Bitmap {
+    val bmp = if (source.config == Bitmap.Config.ARGB_8888 && source.isMutable) {
+        source
     } else {
-        Box(
-            modifier = Modifier
-                .size(size)
-                .then(if (mask.adaptiveInset) Modifier else Modifier.clip(mask.shape))
-                .background(theme.colors.primary),
+        source.copy(Bitmap.Config.ARGB_8888, true)
+    }
+    val w = bmp.width
+    val h = bmp.height
+    if (w <= 0 || h <= 0) return bmp
+    val pixels = IntArray(w * h)
+    bmp.getPixels(pixels, 0, w, 0, 0, w, h)
+    for (i in pixels.indices) {
+        val color = pixels[i]
+        val alpha = color ushr 24
+        if (alpha < 16) continue
+        pixels[i] = (alpha shl 24) or (nearestKaleido(color) and 0x00FFFFFF)
+    }
+    bmp.setPixels(pixels, 0, w, 0, 0, w, h)
+    return bmp
+}
+
+private fun nearestKaleido(color: Int): Int {
+    val r = (color shr 16) and 0xFF
+    val g = (color shr 8) and 0xFF
+    val b = color and 0xFF
+    var best = kaleidoPigments[0]
+    var bestDistance = Int.MAX_VALUE
+    for (swatch in kaleidoPigments) {
+        val dr = r - ((swatch shr 16) and 0xFF)
+        val dg = g - ((swatch shr 8) and 0xFF)
+        val db = b - (swatch and 0xFF)
+        val distance = dr * dr + dg * dg + db * db
+        if (distance < bestDistance) {
+            bestDistance = distance
+            best = swatch
+        }
+    }
+    return best
+}
+
+/** Green: Action Box search carries the query. Blue: the bang only opens the search screen. */
+object BangSearchMarks {
+    var packages by mutableStateOf<Set<String>>(emptySet())
+    var emptyPackages by mutableStateOf<Set<String>>(emptySet())
+    /** Off hides the checks. The green and blue search behavior stays. */
+    var shown by mutableStateOf(true)
+    val emptyColor = Color(0xFF2196F3)
+}
+
+/** Small check on an app icon. Green is a query search; blue is an empty bang. */
+@Composable
+fun FriendlyMark(
+    modifier: Modifier = Modifier,
+    iconSize: Dp,
+    color: Color = Color(0xFF1DB954),
+) {
+    val mark = (iconSize * 0.36f).coerceIn(10.dp, 16.dp)
+    val shape = com.madlauncher.AppearanceBridge.settings.controlShape()
+    Box(
+        modifier = modifier
+            .size(mark)
+            .clip(shape)
+            .background(color)
+            .border(1.dp, Color.White, shape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Filled.Check,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(mark * 0.72f),
         )
     }
 }
@@ -574,6 +696,7 @@ fun PackageAppIcon(
         contentDescription = contentDescription,
         size = size,
         packageName = packageName,
+        showFriendlyMark = false,
     )
 }
 
@@ -583,8 +706,9 @@ fun NotificationIconBadge(
     style: IconBadgeStyle,
     modifier: Modifier = Modifier,
 ) {
-    if (count <= 0) return
+    if (count <= 0 || style == IconBadgeStyle.OFF) return
     when (style) {
+        IconBadgeStyle.OFF -> return
         IconBadgeStyle.DOT -> {
             Box(
                 modifier = modifier
@@ -601,7 +725,7 @@ fun NotificationIconBadge(
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.red)
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             )

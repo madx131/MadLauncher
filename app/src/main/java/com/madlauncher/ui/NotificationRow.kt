@@ -57,6 +57,7 @@ import com.madlauncher.notif.LiveNotif
 import com.madlauncher.ui.theme.LocalMadTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun NotificationRow(
@@ -87,7 +88,7 @@ fun NotificationRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(LocalMadTheme.current.colors.secondary.copy(alpha = if (isRead) 0.35f else 0.72f)),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -205,8 +206,8 @@ fun NotificationRow(
                 Row(
                     modifier = Modifier
                         .padding(start = 14.dp, end = 10.dp, bottom = 10.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(10.dp))
+                        .clip(lookCorner())
+                        .border(1.dp, LocalMadTheme.current.colors.border, lookCorner())
                         .background(LocalMadTheme.current.colors.bg.copy(alpha = 0.7f))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -285,8 +286,8 @@ private fun ActionChip(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(8.dp))
+            .clip(lookCorner())
+            .border(1.dp, LocalMadTheme.current.colors.border, lookCorner())
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 6.dp)
             .height(22.dp),

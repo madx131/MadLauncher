@@ -41,6 +41,29 @@ object LiveRates {
         "mxn" to "MXN", "krw" to "KRW", "sek" to "SEK", "nok" to "NOK",
         "dkk" to "DKK", "pln" to "PLN", "thb" to "THB", "sgd" to "SGD",
         "hkd" to "HKD", "nzd" to "NZD", "zar" to "ZAR",
+        "btc" to "BTC", "bitcoin" to "BTC",
+        "eth" to "ETH", "ether" to "ETH", "ethereum" to "ETH",
+        "usdt" to "USDT", "tether" to "USDT",
+        "usdc" to "USDC",
+        "bnb" to "BNB",
+        "sol" to "SOL", "solana" to "SOL",
+        "xrp" to "XRP",
+        "ada" to "ADA", "cardano" to "ADA",
+        "doge" to "DOGE", "dogecoin" to "DOGE",
+        "ton" to "TON",
+        "trx" to "TRX", "tron" to "TRX",
+        "dot" to "DOT", "polkadot" to "DOT",
+        "avax" to "AVAX", "avalanche" to "AVAX",
+        "ltc" to "LTC", "litecoin" to "LTC",
+        "bch" to "BCH",
+        "link" to "LINK",
+        "xlm" to "XLM",
+        "atom" to "ATOM",
+    )
+
+    private val cryptoCodes = setOf(
+        "BTC", "ETH", "USDT", "USDC", "BNB", "SOL", "XRP", "ADA", "DOGE",
+        "TON", "TRX", "DOT", "AVAX", "LTC", "BCH", "LINK", "XLM", "ATOM",
     )
 
     fun classify(query: String): Kind {
@@ -103,7 +126,7 @@ object LiveRates {
     }
 
     fun parseSpice(request: CurrencyRequest, body: String): InstantAnswer? {
-        val to = Regex(""""quotecurrency"\s*:\s*"([A-Za-z]{3})"""")
+        val to = Regex(""""quotecurrency"\s*:\s*"([A-Za-z]{2,8})"""")
             .find(body)?.groupValues?.get(1)?.uppercase(Locale.US) ?: return null
         val mid = Regex(""""mid"\s*:\s*([0-9.]+)""")
             .find(body)?.groupValues?.get(1)?.toDoubleOrNull() ?: return null
@@ -156,6 +179,12 @@ object LiveRates {
 
     private fun money(value: Double): String = String.format(Locale.US, "%.2f", value)
 
+    private fun formatAmount(value: Double, code: String): String {
+        if (code !in cryptoCodes) return String.format(Locale.US, "%.2f", value)
+        val pattern = if (value >= 1.0) "%.4f" else "%.8f"
+        return String.format(Locale.US, pattern, value).trimEnd('0').trimEnd('.').ifBlank { "0" }
+    }
+
     fun parseTranslation(body: String): String? {
         val raw = Regex("""\[\[\["((?:\\.|[^"\\])*)"""")
             .find(body)?.groupValues?.get(1) ?: return null
@@ -201,7 +230,7 @@ object LiveRates {
         source: String,
         fromDuckDuckGo: Boolean,
     ): InstantAnswer {
-        val number = String.format(Locale.US, "%.2f", value)
+        val number = formatAmount(value, request.to)
         return InstantAnswer(
             heading = request.query,
             text = "$number ${request.to}",

@@ -1,0 +1,7 @@
+# package	empty search link
+# A link only belongs here when it opens that app's own search screen.
+com.zhiliaoapp.musically	snssdk1233://search
+com.zhiliaoapp.musically	tiktok://search
+com.zhiliaoapp.musically	musically://search
+com.ss.android.ugc.trill	snssdk1180://search
+com.ss.android.ugc.trill	snssdk1233://search

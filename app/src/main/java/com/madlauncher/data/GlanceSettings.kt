@@ -48,6 +48,20 @@ object GlanceElements {
     val all = listOf(CLOCK, DATE, WEATHER, UNREAD, BATTERY, CPU, RAM)
     val defaultOn = setOf(CLOCK, DATE, WEATHER)
 
+    /** Home-picker labels for individual element widgets (`glance-clock`, …). */
+    fun homeLabel(id: String): String = when (id) {
+        CLOCK -> "Clock"
+        DATE -> "Date"
+        WEATHER -> "Weather"
+        UNREAD -> "Unread"
+        BATTERY -> "Battery"
+        CPU -> "CPU"
+        RAM -> "RAM"
+        else -> id.replaceFirstChar { it.uppercase() }
+    }
+
+    fun homeWidgetId(id: String): String = "glance-$id"
+
     fun defaultBox(id: String): GlanceBox = when (id) {
         CLOCK -> GlanceBox(0.04f, 0.02f, 0.92f, 0.46f)
         DATE -> GlanceBox(0.08f, 0.50f, 0.84f, 0.16f)
@@ -82,6 +96,8 @@ data class GlanceSettings(
     val enabled: Set<String> = GlanceElements.defaultOn,
     val boxes: Map<String, GlanceBox> = emptyMap(),
     val types: Map<String, GlanceType> = emptyMap(),
+    /** Picked ink for an element. Missing means the theme color. */
+    val colors: Map<String, Long> = emptyMap(),
 ) {
     fun visible(): List<String> = order.filter { it in enabled }
 
@@ -130,6 +146,9 @@ data class GlanceSettings(
             )
         }
         obj.put("types", typed)
+        val painted = JSONObject()
+        colors.forEach { (id, argb) -> painted.put(id, argb) }
+        obj.put("colors", painted)
         return obj.toString()
     }
 
@@ -174,6 +193,15 @@ data class GlanceSettings(
                         }
                     }
                 }
+                val colors = buildMap {
+                    val painted = o.optJSONObject("colors")
+                    if (painted != null) {
+                        painted.keys().forEach { key ->
+                            if (key !in GlanceElements.all) return@forEach
+                            put(key, painted.optLong(key))
+                        }
+                    }
+                }
                 val boxes = buildMap {
                     val placed = o.optJSONObject("boxes")
                     if (placed != null) {
@@ -215,6 +243,7 @@ data class GlanceSettings(
                     enabled = enabled,
                     boxes = boxes,
                     types = types,
+                    colors = colors,
                 )
             }.getOrDefault(GlanceSettings())
         }

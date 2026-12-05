@@ -43,11 +43,7 @@ class ActionBoxActivity : ComponentActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        if (BuildConfig.ACTION_BOX_APP) {
-            super.attachBaseContext(newBase)
-        } else {
-            super.attachBaseContext(MadApp.englishContext(newBase))
-        }
+        super.attachBaseContext(newBase)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

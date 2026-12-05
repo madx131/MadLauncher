@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/mad_tools_widget"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/mad_tools_widget_bg"
+    android:orientation="vertical"
+    android:paddingStart="8dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="6dp">
+
+    <TextView
+        android:id="@+id/mad_tools_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="6dp"
+        android:paddingBottom="4dp"
+        android:text="@string/mad_tools_name"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/mad_tools_calc"
+            style="@style/MadToolsWidgetSeat"
+            android:text="@string/action_box_tool_calc" />
+
+        <TextView
+            android:id="@+id/mad_tools_temp"
+            style="@style/MadToolsWidgetSeat"
+            android:text="@string/action_box_tool_temp" />
+
+        <TextView
+            android:id="@+id/mad_tools_measure"
+            style="@style/MadToolsWidgetSeat"
+            android:text="@string/action_box_tool_measure" />
+
+        <TextView
+            android:id="@+id/mad_tools_pressure"
+            style="@style/MadToolsWidgetSeat"
+            android:text="@string/action_box_tool_pressure" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/mad_tools_currency"
+            style="@style/MadToolsWidgetSeat"
+            android:text="@string/tool_currency" />
+
+        <TextView
+            android:id="@+id/mad_tools_translate"
+            style="@style/MadToolsWidgetSeat"
+            android:text="@string/action_box_tool_translate" />
+
+        <TextView
+            android:id="@+id/mad_tools_duck"
+            style="@style/MadToolsWidgetSeat"
+            android:text="@string/tool_duck" />
+    </LinearLayout>
+</LinearLayout>

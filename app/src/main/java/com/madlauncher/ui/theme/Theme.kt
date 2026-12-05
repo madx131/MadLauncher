@@ -10,15 +10,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import com.madlauncher.data.AppearanceSettings
 import com.madlauncher.data.LanguageOverlay
 import com.madlauncher.data.WallpaperColorExtractor
 import com.madlauncher.ui.LanguageOverlayContextWrapper
 import com.madlauncher.ui.isRtlLanguageOverlay
-import java.io.File
 
 @Composable
 fun MadLauncherTheme(
@@ -35,14 +34,13 @@ fun MadLauncherTheme(
     } else {
         LayoutDirection.Ltr
     }
-    val fontFamily = remember(appearance.fontPath, refreshKey, overlayRev) {
-        val path = appearance.fontPath
-        if (path.isBlank()) FontFamily.Default // system default (respects OEM bold / weight slider)
-        else {
-            val file = File(path)
-            if (file.exists()) runCatching { FontFamily(Font(file)) }.getOrDefault(FontFamily.Default)
-            else FontFamily.Default
-        }
+    val fontFamily = remember(
+        appearance.fontPath,
+        appearance.fontChoice,
+        refreshKey,
+        overlayRev,
+    ) {
+        appearance.lookTypeface()
     }
     val spec = MadTheme.resolve(appearance, fontFamily, wallpaperPalette)
     val scheme = if (spec.useLightSystemBars) {
@@ -78,24 +76,34 @@ fun MadLauncherTheme(
             onError = spec.colors.fg,
         )
     }
-    val typography = MaterialTheme.typography.let { base ->
-        base.copy(
-            bodyLarge = base.bodyLarge.merge(TextStyle(fontFamily = fontFamily)),
-            bodyMedium = base.bodyMedium.merge(TextStyle(fontFamily = fontFamily)),
-            bodySmall = base.bodySmall.merge(TextStyle(fontFamily = fontFamily)),
-            titleLarge = base.titleLarge.merge(TextStyle(fontFamily = fontFamily)),
-            titleMedium = base.titleMedium.merge(TextStyle(fontFamily = fontFamily)),
-            titleSmall = base.titleSmall.merge(TextStyle(fontFamily = fontFamily)),
-            labelLarge = base.labelLarge.merge(TextStyle(fontFamily = fontFamily)),
-        )
-    }
+    val typography = MaterialTheme.typography.forceFamily(fontFamily)
     CompositionLocalProvider(
         LocalMadTheme provides spec,
         LocalContext provides overlayContext,
         LocalLayoutDirection provides layoutDirection,
     ) {
-        key(refreshKey, overlayRev) {
+        key(refreshKey, overlayRev, fontFamily) {
             MaterialTheme(colorScheme = scheme, typography = typography, content = content)
         }
     }
 }
+
+private fun TextStyle.withFamily(family: FontFamily): TextStyle = merge(TextStyle(fontFamily = family))
+
+private fun Typography.forceFamily(family: FontFamily): Typography = copy(
+    displayLarge = displayLarge.withFamily(family),
+    displayMedium = displayMedium.withFamily(family),
+    displaySmall = displaySmall.withFamily(family),
+    headlineLarge = headlineLarge.withFamily(family),
+    headlineMedium = headlineMedium.withFamily(family),
+    headlineSmall = headlineSmall.withFamily(family),
+    titleLarge = titleLarge.withFamily(family),
+    titleMedium = titleMedium.withFamily(family),
+    titleSmall = titleSmall.withFamily(family),
+    bodyLarge = bodyLarge.withFamily(family),
+    bodyMedium = bodyMedium.withFamily(family),
+    bodySmall = bodySmall.withFamily(family),
+    labelLarge = labelLarge.withFamily(family),
+    labelMedium = labelMedium.withFamily(family),
+    labelSmall = labelSmall.withFamily(family),
+)

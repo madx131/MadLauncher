@@ -123,24 +123,28 @@ private fun Modifier.bookPageLayer(
     cameraDistance = 11f * density
 
     when {
-        // Swipe to next page: current leaf turns away from left spine.
+        // Swipe to the next page: the leaf peels from the bottom-left spine and falls.
         pageIndex == currentPage && pageOffset < 0f -> {
             val progress = (-pageOffset).coerceIn(0f, 1f)
-            transformOrigin = TransformOrigin(0f, 0.5f)
-            rotationY = -180f * progress
-            alpha = if (progress > 0.5f) 0f else 1f
+            transformOrigin = TransformOrigin(0f, 1f)
+            rotationY = -165f * progress
+            rotationX = 22f * progress
+            translationY = size.height * 0.18f * progress
+            alpha = if (progress > 0.62f) ((1f - progress) / 0.38f).coerceIn(0f, 1f) else 1f
         }
         // Next page stays flat underneath while turning.
         pageIndex == currentPage + 1 && pageOffset < 0f -> {
             rotationY = 0f
             alpha = 1f
         }
-        // Swipe to previous page: current leaf turns from right spine.
+        // Swipe to the previous page: the leaf peels from the bottom-right and falls.
         pageIndex == currentPage && pageOffset > 0f -> {
             val progress = pageOffset.coerceIn(0f, 1f)
-            transformOrigin = TransformOrigin(1f, 0.5f)
-            rotationY = 180f * progress
-            alpha = if (progress > 0.5f) 0f else 1f
+            transformOrigin = TransformOrigin(1f, 1f)
+            rotationY = 165f * progress
+            rotationX = 22f * progress
+            translationY = size.height * 0.18f * progress
+            alpha = if (progress > 0.62f) ((1f - progress) / 0.38f).coerceIn(0f, 1f) else 1f
         }
         pageIndex == currentPage - 1 && pageOffset > 0f -> {
             rotationY = 0f

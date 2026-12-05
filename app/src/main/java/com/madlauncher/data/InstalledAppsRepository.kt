@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Process
@@ -13,6 +16,9 @@ import com.madlauncher.action.IntentExecutor
 import com.madlauncher.action.WeatherLaunchGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 data class LaunchableApp(
     val label: String,
@@ -24,12 +30,18 @@ data class LaunchableApp(
 
     companion object {
         const val SETTINGS_ACTIVITY = "com.madlauncher.internal.LauncherSettings"
+        const val ACTION_BOX_SETTINGS_ACTIVITY = "com.madlauncher.internal.ActionBoxSettings"
 
         fun isMadSettings(packageName: String, activityName: String, selfPackage: String): Boolean {
             if (!packageName.equals(selfPackage, ignoreCase = true)) return false
             return activityName == SETTINGS_ACTIVITY ||
                 activityName.endsWith(".MainActivity") ||
                 activityName == "com.madlauncher.MainActivity"
+        }
+
+        fun isActionBoxSettings(packageName: String, activityName: String, selfPackage: String): Boolean {
+            if (!packageName.equals(selfPackage, ignoreCase = true)) return false
+            return activityName == ACTION_BOX_SETTINGS_ACTIVITY
         }
     }
 }
@@ -53,7 +65,7 @@ class InstalledAppsRepository(private val appContext: Context) {
         }.getOrNull()
         val list = fromLauncher ?: queryLegacy()
         collapseDuplicateLaunchers(list)
-            .let { injectMadSettings(it) }
+            .let { injectMadEntries(it) }
             .sortedBy { it.label.lowercase() }
     }
 
@@ -101,27 +113,47 @@ class InstalledAppsRepository(private val appContext: Context) {
         return kept.mapNotNull { byId["${it.packageName}/${it.activityName}"] }
     }
 
-    private fun injectMadSettings(apps: List<LaunchableApp>): List<LaunchableApp> {
+    private fun injectMadEntries(apps: List<LaunchableApp>): List<LaunchableApp> {
         if (com.madlauncher.BuildConfig.ACTION_BOX_APP) return apps
         val self = appContext.packageName
         val withoutHome = apps.filterNot {
             it.packageName.equals(self, ignoreCase = true) &&
                 (it.activityName.endsWith(".MainActivity") || it.activityName == "com.madlauncher.MainActivity")
         }
-        if (withoutHome.any { it.packageName.equals(self, ignoreCase = true) && it.activityName == LaunchableApp.SETTINGS_ACTIVITY }) {
-            return withoutHome
-        }
         val icon = runCatching { appContext.packageManager.getApplicationIcon(self) }.getOrNull()
-        return withoutHome + LaunchableApp(
-            label = appContext.getString(com.madlauncher.R.string.mad_settings_label),
-            packageName = self,
-            activityName = LaunchableApp.SETTINGS_ACTIVITY,
-            icon = icon,
-        )
+        val absIcon = androidx.core.content.ContextCompat.getDrawable(
+            appContext,
+            com.madlauncher.R.drawable.ic_action_box,
+        ) ?: icon
+        val extras = buildList {
+            if (withoutHome.none { it.activityName == LaunchableApp.SETTINGS_ACTIVITY && it.packageName.equals(self, ignoreCase = true) }) {
+                add(
+                    LaunchableApp(
+                        label = appContext.getString(com.madlauncher.R.string.mad_settings_label),
+                        packageName = self,
+                        activityName = LaunchableApp.SETTINGS_ACTIVITY,
+                        icon = icon,
+                    ),
+                )
+            }
+            if (withoutHome.none { it.activityName == LaunchableApp.ACTION_BOX_SETTINGS_ACTIVITY && it.packageName.equals(self, ignoreCase = true) }) {
+                add(
+                    LaunchableApp(
+                        label = appContext.getString(com.madlauncher.R.string.action_box_settings),
+                        packageName = self,
+                        activityName = LaunchableApp.ACTION_BOX_SETTINGS_ACTIVITY,
+                        icon = absIcon,
+                    ),
+                )
+            }
+        }
+        return withoutHome + extras
     }
 
     fun launch(app: LaunchableApp) {
-        if (LaunchableApp.isMadSettings(app.packageName, app.activityName, appContext.packageName)) {
+        if (LaunchableApp.isMadSettings(app.packageName, app.activityName, appContext.packageName) ||
+            LaunchableApp.isActionBoxSettings(app.packageName, app.activityName, appContext.packageName)
+        ) {
             return
         }
         if (WeatherLaunchGuard.isBlocked(app.packageName)) {
@@ -195,6 +227,66 @@ class InstalledAppsRepository(private val appContext: Context) {
             activityName = activity.name,
             icon = info.loadIcon(pm),
         )
+    }
+
+    /** Last home and drawer list, so the next open can draw icons before Package Manager finishes. */
+    fun loadCachedApps(): List<LaunchableApp> {
+        val file = File(cacheDir(), "apps.json")
+        if (!file.exists()) return emptyList()
+        val arr = runCatching { JSONArray(file.readText()) }.getOrNull() ?: return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val pkg = o.optString("p")
+                val activity = o.optString("a")
+                val label = o.optString("l")
+                if (pkg.isBlank() || activity.isBlank()) continue
+                val iconFile = File(iconDir(), iconFileName(pkg, activity))
+                val icon = if (iconFile.exists()) {
+                    runCatching {
+                        BitmapDrawable(appContext.resources, android.graphics.BitmapFactory.decodeFile(iconFile.absolutePath))
+                    }.getOrNull()
+                } else {
+                    null
+                }
+                add(LaunchableApp(label.ifBlank { pkg }, pkg, activity, icon))
+            }
+        }
+    }
+
+    fun saveAppCache(apps: List<LaunchableApp>) {
+        val dir = cacheDir()
+        val icons = iconDir()
+        val arr = JSONArray()
+        apps.forEach { app ->
+            arr.put(
+                JSONObject()
+                    .put("p", app.packageName)
+                    .put("a", app.activityName)
+                    .put("l", app.label),
+            )
+            val icon = app.icon ?: return@forEach
+            val out = File(icons, iconFileName(app.packageName, app.activityName))
+            runCatching { writeIcon(icon, out) }
+        }
+        File(dir, "apps.json").writeText(arr.toString())
+    }
+
+    private fun cacheDir(): File = File(appContext.filesDir, "app-layout").apply { mkdirs() }
+
+    private fun iconDir(): File = File(cacheDir(), "icons").apply { mkdirs() }
+
+    private fun iconFileName(packageName: String, activityName: String): String =
+        "${packageName.hashCode()}_${activityName.hashCode()}.png"
+
+    private fun writeIcon(drawable: Drawable, file: File) {
+        val size = 96
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        drawable.setBounds(0, 0, size, size)
+        drawable.draw(canvas)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 90, it) }
+        bitmap.recycle()
     }
 
     fun webSearch(query: String, engine: WebSearchEngine? = null) {

@@ -104,6 +104,9 @@ object AppSpaceCapability {
         selfPackage: String,
     ): Pair<List<SpaceCapableApp>, List<LaunchableApp>> {
         val byPkg = searchable.associateBy { it.app.packageName }
+        val geoPackages = packagesHandling(context, "geo:0,0?q=test")
+        val navPackages = packagesHandling(context, "google.navigation:q=test")
+        val facts = installedFacts(context)
         val reliable = ArrayList<SpaceCapableApp>()
         val rest = ArrayList<LaunchableApp>()
         val seen = HashSet<String>()
@@ -111,7 +114,14 @@ object AppSpaceCapability {
             val pkg = app.packageName
             if (pkg.equals(selfPackage, ignoreCase = true)) continue
             if (!seen.add(pkg)) continue
-            val kind = classify(context, app, byPkg[pkg])
+            val fact = facts[pkg]
+            val kind = classify(
+                app,
+                byPkg[pkg],
+                handlesGeo = pkg in geoPackages,
+                handlesGoogleNav = pkg in navPackages,
+                category = fact?.category ?: ApplicationInfo.CATEGORY_UNDEFINED,
+            )
             if (kind != null) {
                 reliable += SpaceCapableApp(app, kind, phrasesFor(pkg, byPkg[pkg]))
             } else {
@@ -127,14 +137,13 @@ object AppSpaceCapability {
     }
 
     fun classify(
-        context: Context,
         app: LaunchableApp,
         resolved: ResolvedSearchApp?,
+        handlesGeo: Boolean,
+        handlesGoogleNav: Boolean,
+        category: Int,
     ): SpaceQueryKind? {
         val pkg = app.packageName
-        val handlesGeo = handlesView(context, pkg, "geo:0,0?q=test")
-        val handlesGoogleNav = handlesView(context, pkg, "google.navigation:q=test")
-        val category = appCategory(context, pkg)
         if (isReliableNav(pkg, handlesGeo, handlesGoogleNav, category)) {
             return SpaceQueryKind.NAV
         }
@@ -142,12 +151,47 @@ object AppSpaceCapability {
         val common = CommonAppShortcuts.byPackage(pkg)
         val curated = def?.let { runCatching { it.searchUrl("q") }.getOrDefault("") }.orEmpty()
         val assisted = def?.assistedSearch == true
-        val hasInfo = resolved?.searchComponent != null ||
-            SearchableApps.findSearchComponent(context, pkg) != null
-        if (isReliableSearch(curated, assisted, hasInfo, common?.addon)) {
+        if (isReliableSearch(curated, assisted, resolved?.searchComponent != null, common?.addon)) {
             return SpaceQueryKind.SEARCH
         }
         return null
+    }
+
+    private data class InstalledFact(val category: Int)
+
+    /** Two intent queries for the whole device, not two per app. */
+    private fun packagesHandling(context: Context, uri: String): Set<String> {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uri))
+        val pm = context.packageManager
+        val hits = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.queryIntentActivities(
+                    intent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
+        }.getOrDefault(emptyList())
+        return hits.mapNotNull { info ->
+            val activity = info.activityInfo ?: return@mapNotNull null
+            if (activity.name.contains("ResolverActivity", ignoreCase = true)) return@mapNotNull null
+            activity.packageName
+        }.toSet()
+    }
+
+    private fun installedFacts(context: Context): Map<String, InstalledFact> {
+        val pm = context.packageManager
+        val infos = runCatching {
+            if (Build.VERSION.SDK_INT >= 33) {
+                pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledApplications(0)
+            }
+        }.getOrDefault(emptyList())
+        return infos.associate { info -> info.packageName to InstalledFact(info.category) }
     }
 
     fun isReliableNav(

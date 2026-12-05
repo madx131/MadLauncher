@@ -12,7 +12,7 @@ data class ParsedTranslate(
 
 object TranslateCommandParser {
     fun parse(tail: String): ParsedTranslate {
-        var rest = tail.trim()
+        var rest = com.madlauncher.data.LanguageCommandPack.rewrite("translate", tail.trim())
         var fromCode: String? = null
         var toCode: String? = null
 

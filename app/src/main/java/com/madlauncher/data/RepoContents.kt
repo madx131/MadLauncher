@@ -12,9 +12,9 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 
 /**
- * GitHub Contents API for `madx131/MadLauncher` (private).
- * Token from BuildConfig / gitignored `repo_token.txt` — never log it.
- * Lists `lang/` only from the app; reports are write paths for feedback.
+ * GitHub Contents API for the public `madx131/MadLauncher` repo.
+ * Reads work without a token. Writes (reports) still need a token from BuildConfig
+ * or gitignored `repo_token.txt` — never log it.
  */
 object RepoContents {
     private const val TAG = "RepoContents"
@@ -225,7 +225,7 @@ object RepoContents {
         readTimeoutMs: Int = READ_MS,
     ): ByteArray {
         val tok = token(context)
-        if (tok.isBlank()) error("GitHub token missing")
+        if (tok.isBlank() && method != "GET") error("GitHub token missing")
         val url = API + apiPath
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -233,7 +233,7 @@ object RepoContents {
             readTimeout = readTimeoutMs
             instanceFollowRedirects = true
             doInput = true
-            setRequestProperty("Authorization", "Bearer $tok")
+            if (tok.isNotBlank()) setRequestProperty("Authorization", "Bearer $tok")
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", extraHeaders["Accept"] ?: "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
@@ -262,14 +262,13 @@ object RepoContents {
 
     private fun httpAbsolute(context: Context, absoluteUrl: String, readTimeoutMs: Int): ByteArray {
         val tok = token(context)
-        if (tok.isBlank()) error("GitHub token missing")
         val conn = (URL(absoluteUrl).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = CONNECT_MS
             readTimeout = readTimeoutMs
             instanceFollowRedirects = true
             doInput = true
-            setRequestProperty("Authorization", "Bearer $tok")
+            if (tok.isNotBlank()) setRequestProperty("Authorization", "Bearer $tok")
             setRequestProperty("User-Agent", USER_AGENT)
             setRequestProperty("Accept", "application/octet-stream")
         }

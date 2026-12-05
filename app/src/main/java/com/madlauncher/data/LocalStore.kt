@@ -35,8 +35,22 @@ data class AppLaunchStats(
     val lastUsed: Long,
 )
 
+data class DrawerHomeSnapshot(
+    val pages: List<HomePage>,
+    val homePageId: String,
+    val lastHomePageId: String,
+)
+
 class LocalStore(context: Context) {
     private val prefs = context.getSharedPreferences("mad_store", Context.MODE_PRIVATE)
+
+    var userAisJson: String
+        get() = prefs.getString("user_ais", "[]") ?: "[]"
+        set(value) { prefs.edit().putString("user_ais", value).apply() }
+
+    var userAiSelected: String?
+        get() = prefs.getString("user_ai_selected", null)?.takeIf { it.isNotBlank() }
+        set(value) { prefs.edit().putString("user_ai_selected", value).apply() }
 
     var preferredMessaging: String?
         get() = prefs.getString("pref_msg", null)
@@ -142,6 +156,26 @@ class LocalStore(context: Context) {
         get() = prefs.getBoolean("setup_dismissed", false)
         set(value) { prefs.edit().putBoolean("setup_dismissed", value).apply() }
 
+    /** The picture tour has been shown or skipped. Separate from setup. */
+    var tourSeen: Boolean
+        get() = prefs.getBoolean("tour_seen", false)
+        set(value) { prefs.edit().putBoolean("tour_seen", value).apply() }
+
+    /** Packages already handled by the no-drawer styles. Removing an icon does not put it back. */
+    var homeStylePlaced: Set<String>
+        get() {
+            val raw = prefs.getString("home_style_placed", null) ?: return emptySet()
+            return raw.split('\n').filter { it.isNotBlank() }.toSet()
+        }
+        set(value) {
+            prefs.edit().putString("home_style_placed", value.joinToString("\n")).apply()
+        }
+
+    /** True until Pages or Smart organizer has built the home screen once. */
+    var homeStyleRebuild: Boolean
+        get() = prefs.getBoolean("home_style_rebuild", false)
+        set(value) { prefs.edit().putBoolean("home_style_rebuild", value).apply() }
+
     fun loadGeom(key: String, x: Float, y: Float, w: Float, h: Float): FloatArray {
         val raw = prefs.getString("geom_$key", null) ?: return floatArrayOf(x, y, w, h)
         val obj = runCatching { JSONObject(raw) }.getOrNull() ?: return floatArrayOf(x, y, w, h)
@@ -218,6 +252,25 @@ class LocalStore(context: Context) {
     var wallpaperPath: String?
         get() = prefs.getString("wallpaper_path", null)
         set(value) { prefs.edit().putString("wallpaper_path", value).apply() }
+
+    /** Last wallpaper the theme prompt already answered, or the first sample after install. */
+    var wallpaperThemeAck: String?
+        get() = prefs.getString("wallpaper_theme_ack", null)
+        set(value) { prefs.edit().putString("wallpaper_theme_ack", value).apply() }
+
+    /** Colors last applied for the Wallpaper palette, kept when a new picture is waiting on yes/no. */
+    var appliedWallpaperPalette: String?
+        get() = prefs.getString("applied_wallpaper_palette", null)
+        set(value) { prefs.edit().putString("applied_wallpaper_palette", value).apply() }
+
+    var dismissedRecentPackages: Set<String>
+        get() {
+            val raw = prefs.getString("dismissed_recent_pkgs", null) ?: return emptySet()
+            return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        }
+        set(value) {
+            prefs.edit().putString("dismissed_recent_pkgs", value.take(80).joinToString(",")).apply()
+        }
 
     var dockSlots: List<String>
         get() {
@@ -303,6 +356,64 @@ class LocalStore(context: Context) {
             prefs.edit().putString("home_pages", arr.toString()).apply()
         }
 
+    /** Home pages from before Pages or Smart organizer replaced them. */
+    fun saveDrawerHome(pages: List<HomePage>, homePageId: String, lastHomePageId: String) {
+        val arr = JSONArray()
+        pages.forEach { arr.put(writePage(it)) }
+        prefs.edit()
+            .putString("drawer_home_pages", arr.toString())
+            .putString("drawer_home_page_id", homePageId)
+            .putString("drawer_last_home_page_id", lastHomePageId)
+            .apply()
+    }
+
+    fun loadDrawerHome(): DrawerHomeSnapshot? {
+        val raw = prefs.getString("drawer_home_pages", null) ?: return null
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+        if (arr.length() == 0) return null
+        val pages = buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(readPage(obj))
+            }
+        }
+        if (pages.isEmpty()) return null
+        return DrawerHomeSnapshot(
+            pages = pages,
+            homePageId = prefs.getString("drawer_home_page_id", "") ?: "",
+            lastHomePageId = prefs.getString("drawer_last_home_page_id", "") ?: "",
+        )
+    }
+
+    /** Home pages saved with Your theme, so a built-in theme can be tried and undone. */
+    fun saveUserThemeHome(pages: List<HomePage>, homePageId: String, lastHomePageId: String) {
+        val arr = JSONArray()
+        pages.forEach { arr.put(writePage(it)) }
+        prefs.edit()
+            .putString("user_theme_home_pages", arr.toString())
+            .putString("user_theme_home_page_id", homePageId)
+            .putString("user_theme_last_home_page_id", lastHomePageId)
+            .apply()
+    }
+
+    fun loadUserThemeHome(): DrawerHomeSnapshot? {
+        val raw = prefs.getString("user_theme_home_pages", null) ?: return null
+        val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return null
+        if (arr.length() == 0) return null
+        val pages = buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                add(readPage(obj))
+            }
+        }
+        if (pages.isEmpty()) return null
+        return DrawerHomeSnapshot(
+            pages = pages,
+            homePageId = prefs.getString("user_theme_home_page_id", "") ?: "",
+            lastHomePageId = prefs.getString("user_theme_last_home_page_id", "") ?: "",
+        )
+    }
+
     var homePageId: String
         get() = prefs.getString("home_page_id", "") ?: ""
         set(value) { prefs.edit().putString("home_page_id", value).apply() }
@@ -351,7 +462,21 @@ class LocalStore(context: Context) {
                                 val a = apps.optJSONObject(j) ?: continue
                                 val pkg = a.optString("packageName")
                                 val act = a.optString("activityName")
-                                if (pkg.isNotBlank() && act.isNotBlank()) add(FolderApp(pkg, act))
+                                val kind = a.optString("kind", "app")
+                                val shortcut = kind == "shortcut"
+                                if (shortcut && act.isBlank() && a.optString("intentUri").isBlank()) continue
+                                if (!shortcut && (pkg.isBlank() || act.isBlank())) continue
+                                add(
+                                    FolderApp(
+                                        packageName = pkg,
+                                        activityName = act,
+                                        title = a.optString("title", ""),
+                                        intentUri = a.optString("intentUri", ""),
+                                        iconPath = a.optString("iconPath", ""),
+                                        kind = if (shortcut) "shortcut" else "app",
+                                        memberId = a.optString("memberId", ""),
+                                    ),
+                                )
                             }
                         },
                         intentUri = it.optString("intentUri", ""),
@@ -384,7 +509,12 @@ class LocalStore(context: Context) {
                 folderApps.put(
                     JSONObject()
                         .put("packageName", app.packageName)
-                        .put("activityName", app.activityName),
+                        .put("activityName", app.activityName)
+                        .put("title", app.title)
+                        .put("intentUri", app.intentUri)
+                        .put("iconPath", app.iconPath)
+                        .put("kind", app.kind)
+                        .put("memberId", app.memberId),
                 )
             }
             items.put(
@@ -698,6 +828,98 @@ class LocalStore(context: Context) {
             prefs.edit().putString("custom_bangs", com.madlauncher.action.CustomBang.toJson(value)).apply()
         }
 
+    var bangMarks: Map<String, com.madlauncher.action.BangMark>
+        get() = com.madlauncher.action.BangMarks.fromJson(prefs.getString("bang_marks", null))
+        set(value) {
+            prefs.edit().putString("bang_marks", com.madlauncher.action.BangMarks.toJson(value)).apply()
+        }
+
+    var searchEntries: List<com.madlauncher.action.SearchEntry>
+        get() = com.madlauncher.action.SearchEntry.fromJson(prefs.getString("search_entries", null))
+        set(value) {
+            prefs.edit().putString("search_entries", com.madlauncher.action.SearchEntry.toJson(value)).apply()
+        }
+
+    var chatEntries: List<com.madlauncher.action.ChatEntry>
+        get() = com.madlauncher.action.ChatEntry.fromJson(prefs.getString("chat_entries", null))
+        set(value) {
+            prefs.edit().putString("chat_entries", com.madlauncher.action.ChatEntry.toJson(value)).apply()
+        }
+
+    var chatFromNotifications: Boolean
+        get() = prefs.getBoolean("chat_from_notifications", false)
+        set(value) { prefs.edit().putBoolean("chat_from_notifications", value).apply() }
+
+    /** One-shot: enable notif chat names + refresh shortcuts for people search. */
+    var chatPeopleSearchV1: Boolean
+        get() = prefs.getBoolean("chat_people_search_v1", false)
+        set(value) { prefs.edit().putBoolean("chat_people_search_v1", value).apply() }
+
+    /** A search link shared back into the wizard. Cleared once a creator session reads it. */
+    var pendingSearchLink: String
+        get() = prefs.getString("pending_search_link", "") ?: ""
+        set(value) { prefs.edit().putString("pending_search_link", value).apply() }
+
+    var bangUseCounts: Map<String, Int>
+        get() {
+            val raw = prefs.getString("bang_use_counts", null) ?: return emptyMap()
+            val o = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return emptyMap()
+            return buildMap {
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    put(key, o.optInt(key))
+                }
+            }
+        }
+        set(value) {
+            val o = org.json.JSONObject()
+            value.forEach { (key, count) -> o.put(key, count) }
+            prefs.edit().putString("bang_use_counts", o.toString()).apply()
+        }
+
+    var searchHistory: Map<String, List<String>>
+        get() {
+            val raw = prefs.getString("search_history", null) ?: return emptyMap()
+            val o = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return emptyMap()
+            return buildMap {
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val arr = o.optJSONArray(key) ?: continue
+                    put(key, buildList { for (i in 0 until arr.length()) add(arr.optString(i)) }.filter { it.isNotBlank() })
+                }
+            }
+        }
+        set(value) {
+            val o = org.json.JSONObject()
+            value.forEach { (key, queries) ->
+                val arr = org.json.JSONArray()
+                queries.take(8).forEach { arr.put(it) }
+                o.put(key, arr)
+            }
+            prefs.edit().putString("search_history", o.toString()).apply()
+        }
+
+    var contactActions: Map<String, String>
+        get() {
+            val raw = prefs.getString("contact_actions", null) ?: return emptyMap()
+            val o = runCatching { org.json.JSONObject(raw) }.getOrNull() ?: return emptyMap()
+            return buildMap {
+                val keys = o.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val action = o.optString(key)
+                    if (action.isNotBlank()) put(key, action)
+                }
+            }
+        }
+        set(value) {
+            val o = org.json.JSONObject()
+            value.forEach { (key, action) -> o.put(key, action) }
+            prefs.edit().putString("contact_actions", o.toString()).apply()
+        }
+
     var userShortcuts: List<com.madlauncher.action.UserShortcut>
         get() = com.madlauncher.action.UserShortcuts.fromJson(prefs.getString("user_shortcuts", null))
         set(value) { prefs.edit().putString("user_shortcuts", com.madlauncher.action.UserShortcuts.toJson(value)).apply() }
@@ -719,6 +941,11 @@ class LocalStore(context: Context) {
             prefs.edit().putString("disabled_built_in_aliases", arr.toString()).apply()
         }
 
+    /** package + tab + word, for apps placed by category (`ai.perplexity.app.android\tperplexity`). */
+    var categoryAliasWords: Set<String>
+        get() = stringSet("category_alias_words")
+        set(value) { putStringSet("category_alias_words", value) }
+
     var knownAbsPackages: Set<String>
         get() = stringSet("known_abs_packages")
         set(value) { putStringSet("known_abs_packages", value) }
@@ -726,6 +953,16 @@ class LocalStore(context: Context) {
     var skippedAbsNewApps: Set<String>
         get() = stringSet("skipped_abs_new_apps")
         set(value) { putStringSet("skipped_abs_new_apps", value) }
+
+    /** Common-app packages the home prompt added to Your commands. */
+    var acceptedCommonPackages: Set<String>
+        get() = stringSet("accepted_common_packages")
+        set(value) { putStringSet("accepted_common_packages", value) }
+
+    /** Common-app short names declined on the home prompt (`yt`, `waze`). */
+    var disabledCommonPhrases: Set<String>
+        get() = stringSet("disabled_common_phrases").map { it.lowercase() }.toSet()
+        set(value) { putStringSet("disabled_common_phrases", value.map { it.lowercase() }.toSet()) }
 
     var submittedSearchablePackages: Set<String>
         get() = stringSet("submitted_searchable_packages")

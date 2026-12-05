@@ -45,6 +45,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,10 +56,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madlauncher.data.DeviceLoad
+import com.madlauncher.data.IconBadgeStyle
 import com.madlauncher.data.GlanceClockStyle
 import com.madlauncher.data.GlanceDateStyle
+import com.madlauncher.data.GlanceBox
 import com.madlauncher.data.GlanceElements
 import com.madlauncher.data.GlanceFont
+import com.madlauncher.ui.theme.LookFonts
+import com.madlauncher.ui.theme.lookTypeface
 import com.madlauncher.data.GlanceSettings
 import com.madlauncher.data.GlanceStatStyle
 import com.madlauncher.data.GlanceType
@@ -75,6 +81,7 @@ import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
+import com.madlauncher.ui.theme.lookCorner
 
 private fun Modifier.widgetLongPress(enabled: Boolean, onLongPress: () -> Unit): Modifier {
     if (!enabled) return this
@@ -97,10 +104,13 @@ private fun Modifier.widgetLongPress(enabled: Boolean, onLongPress: () -> Unit):
     }
 }
 
-private fun glanceFontFamily(font: GlanceFont): FontFamily = when (font) {
-    GlanceFont.SERIF -> FontFamily.Serif
-    GlanceFont.MONO -> FontFamily.Monospace
-    GlanceFont.DEFAULT -> FontFamily.Default
+private fun glanceFontFamily(font: GlanceFont): FontFamily {
+    val appearance = com.madlauncher.AppearanceBridge.settings
+    return when (font) {
+        GlanceFont.SERIF -> LookFonts.serif
+        GlanceFont.MONO -> LookFonts.mono
+        GlanceFont.DEFAULT -> appearance.lookTypeface()
+    }
 }
 
 private fun glanceFontWeight(weight: GlanceWeight): FontWeight = when (weight) {
@@ -120,6 +130,12 @@ fun multiPanelColor(board: MultiBoard, themeCard: Color): Color {
     return raw.copy(alpha = board.alpha.coerceIn(0.05f, 1f))
 }
 
+fun isMadGlanceWidget(widget: String): Boolean =
+    widget == "glance" || widget.startsWith("glance-") || widget in setOf("clock", "date", "weather")
+
+fun glanceOnlyElement(widget: String): String? =
+    widget.removePrefix("glance-").takeIf { widget.startsWith("glance-") }
+
 fun glancePanelColor(settings: GlanceSettings, themeCard: Color): Color {
     val raw = if (settings.background) Color(settings.backgroundArgb.toInt()) else themeCard
     return raw.copy(alpha = settings.alpha.coerceIn(0.05f, 1f))
@@ -132,6 +148,7 @@ fun MadGlanceWidget(
     clicksEnabled: Boolean,
     onLongPress: () -> Unit = {},
     arrange: Boolean = false,
+    onlyElement: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val settings = vm.glanceSettings
@@ -141,10 +158,21 @@ fun MadGlanceWidget(
     BoxWithConstraints(
         modifier = modifier.widgetLongPress(enabled = clicksEnabled && !arrange, onLongPress = onLongPress),
     ) {
+        if (onlyElement == null && !arrange && uprightFillSwapsAxes(LocalUprightRotation.current)) {
+            GlanceUprightStack(
+                vm = vm,
+                settings = settings,
+                now = now,
+                clicksEnabled = clicksEnabled,
+                onLongPress = onLongPress,
+            )
+            return@BoxWithConstraints
+        }
         val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
         val heightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
-        settings.visible().forEach { id ->
-            val box = settings.box(id)
+        val elementIds = if (onlyElement != null) listOf(onlyElement) else settings.visible()
+        elementIds.forEach { id ->
+            val box = if (onlyElement != null) GlanceBox(0f, 0f, 1f, 1f) else settings.box(id)
             Box(
                 modifier = Modifier
                     .offset(x = maxWidth * box.x, y = maxHeight * box.y)
@@ -152,7 +180,7 @@ fun MadGlanceWidget(
                     .then(
                         if (arrange) {
                             Modifier
-                                .border(1.dp, theme.colors.primary.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                                .border(1.dp, theme.colors.primary.copy(alpha = 0.65f), lookCorner())
                                 .pointerInput(id) {
                                     detectDragGestures(
                                         onDragEnd = { vm.placeGlance(id, vm.glanceSettings.box(id), persist = true) },
@@ -184,57 +212,21 @@ fun MadGlanceWidget(
                     val iconSize = (maxHeight * 0.7f * scale).coerceIn(16.dp, 36.dp)
                     val family = glanceFontFamily(type.font)
                     val weight = glanceFontWeight(type.weight)
-                    when (id) {
-                        GlanceElements.CLOCK -> GlanceTapZone(clicksEnabled && !arrange, { vm.openClockWidget() }, onLongPress, Modifier.fillMaxSize()) {
-                            GlanceClock(settings.clockStyle, now, clockSp, type)
-                        }
-                        GlanceElements.DATE -> GlanceTapZone(clicksEnabled && !arrange, { vm.openCalendarWidget() }, onLongPress, Modifier.fillMaxSize()) {
-                            Text(
-                                glanceDate(settings.dateStyle, now),
-                                color = theme.colors.primary,
-                                fontSize = metaSp,
-                                fontFamily = family,
-                                fontWeight = weight,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-                        GlanceElements.WEATHER -> GlanceTapZone(clicksEnabled && !arrange, { vm.openWeatherWidget() }, onLongPress, Modifier.fillMaxSize()) {
-                            GlanceWeather(
-                                style = settings.weatherStyle,
-                                label = vm.weatherLabel,
-                                color = theme.colors.muted,
-                                fontSize = metaSp,
-                                family = family,
-                                weight = weight,
-                            )
-                        }
-                        GlanceElements.UNREAD -> GlanceUnread(
-                            style = settings.unreadStyle,
-                            unread = vm.unreadApps,
-                            clicksEnabled = clicksEnabled && !arrange,
-                            arrange = arrange,
-                            onClick = { vm.toggleNotifications() },
-                            iconSize = iconSize,
-                            metaSp = metaSp,
-                            type = type,
-                            family = family,
-                            weight = weight,
-                        )
-                        GlanceElements.BATTERY, GlanceElements.CPU, GlanceElements.RAM -> {
-                            GlanceStat(
-                                style = settings.statStyle(id),
-                                id = id,
-                                load = vm.deviceLoad,
-                                color = theme.colors.muted,
-                                accent = theme.colors.primary,
-                                fontSize = metaSp,
-                                family = family,
-                                weight = weight,
-                            )
-                        }
-                    }
+                    GlanceElement(
+                        id = id,
+                        vm = vm,
+                        settings = settings,
+                        now = now,
+                        clicksEnabled = clicksEnabled,
+                        arrange = arrange,
+                        onLongPress = onLongPress,
+                        clockSp = clockSp,
+                        metaSp = metaSp,
+                        iconSize = iconSize,
+                        type = type,
+                        family = family,
+                        weight = weight,
+                    )
                 }
                 if (arrange) {
                     Text(
@@ -272,6 +264,148 @@ fun MadGlanceWidget(
     }
 }
 
+/**
+ * Phone held sideways: the cell is measured on its side, then rotated upright.
+ * One column — clock, then date, then weather — fills that tall box so the
+ * stack still reads top to bottom after the turn.
+ */
+@Composable
+private fun GlanceUprightStack(
+    vm: LauncherViewModel,
+    settings: GlanceSettings,
+    now: Date,
+    clicksEnabled: Boolean,
+    onLongPress: () -> Unit,
+) {
+    val visible = settings.visible()
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        visible.forEach { id ->
+            val weight = when (id) {
+                GlanceElements.CLOCK -> 2.4f
+                GlanceElements.WEATHER -> 1.15f
+                else -> 0.85f
+            }
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(weight),
+                contentAlignment = Alignment.Center,
+            ) {
+                BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    val type = settings.typeOf(id)
+                    val scale = type.scale.coerceIn(0.6f, 2f)
+                    val clockSp = ((maxHeight.value * 0.62f).coerceIn(18f, 64f) * scale).sp
+                    val metaSp = ((maxHeight.value * 0.46f).coerceIn(12f, 28f) * scale).sp
+                    val iconSize = (maxHeight * 0.7f * scale).coerceIn(16.dp, 36.dp)
+                    val family = glanceFontFamily(type.font)
+                    val weightFont = glanceFontWeight(type.weight)
+                    GlanceElement(
+                        id = id,
+                        vm = vm,
+                        settings = settings,
+                        now = now,
+                        clicksEnabled = clicksEnabled,
+                        arrange = false,
+                        onLongPress = onLongPress,
+                        clockSp = clockSp,
+                        metaSp = metaSp,
+                        iconSize = iconSize,
+                        type = type,
+                        family = family,
+                        weight = weightFont,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlanceElement(
+    id: String,
+    vm: LauncherViewModel,
+    settings: GlanceSettings,
+    now: Date,
+    clicksEnabled: Boolean,
+    arrange: Boolean,
+    onLongPress: () -> Unit,
+    clockSp: TextUnit,
+    metaSp: TextUnit,
+    iconSize: Dp,
+    type: com.madlauncher.data.GlanceType,
+    family: FontFamily,
+    weight: FontWeight,
+) {
+    when (id) {
+        GlanceElements.CLOCK -> GlanceTapZone(clicksEnabled && !arrange, { vm.openClockWidget() }, onLongPress, Modifier.fillMaxSize()) {
+            val themeColors = LocalMadTheme.current.colors
+            GlanceClock(
+                settings.clockStyle,
+                now,
+                clockSp,
+                type,
+                settings.elementColor(GlanceElements.CLOCK, themeColors.fg),
+                settings.elementColor(GlanceElements.CLOCK, themeColors.primary),
+            )
+        }
+        GlanceElements.DATE -> GlanceTapZone(clicksEnabled && !arrange, { vm.openCalendarWidget() }, onLongPress, Modifier.fillMaxSize()) {
+            Text(
+                glanceDate(settings.dateStyle, now),
+                color = settings.elementColor(GlanceElements.DATE, LocalMadTheme.current.colors.primary),
+                fontSize = metaSp,
+                fontFamily = family,
+                fontWeight = weight,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+        GlanceElements.WEATHER -> GlanceTapZone(clicksEnabled && !arrange, { vm.openWeatherWidget() }, onLongPress, Modifier.fillMaxSize()) {
+            val themeColors = LocalMadTheme.current.colors
+            val picked = settings.colors[GlanceElements.WEATHER]?.let { Color(it.toInt()) }
+            GlanceWeather(
+                style = settings.weatherStyle,
+                label = vm.weatherLabel,
+                color = picked ?: themeColors.muted,
+                accent = picked ?: themeColors.primary,
+                fontSize = metaSp,
+                family = family,
+                weight = weight,
+            )
+        }
+        GlanceElements.UNREAD -> GlanceUnread(
+            ink = settings.colors[GlanceElements.UNREAD]?.let { Color(it.toInt()) },
+            style = settings.unreadStyle,
+            unread = vm.unreadApps,
+            badgeStyle = vm.displayAppearance.iconBadgeStyle,
+            clicksEnabled = clicksEnabled && !arrange,
+            arrange = arrange,
+            onClick = { vm.toggleNotifications() },
+            iconSize = iconSize,
+            metaSp = metaSp,
+            type = type,
+            family = family,
+            weight = weight,
+        )
+        GlanceElements.BATTERY, GlanceElements.CPU, GlanceElements.RAM -> {
+            val themeColors = LocalMadTheme.current.colors
+            val picked = settings.colors[id]?.let { Color(it.toInt()) }
+            GlanceStat(
+                style = settings.statStyle(id),
+                id = id,
+                load = vm.deviceLoad,
+                color = picked ?: themeColors.muted,
+                accent = picked ?: themeColors.primary,
+                fontSize = metaSp,
+                family = family,
+                weight = weight,
+            )
+        }
+    }
+}
+
 @Composable
 fun GlancePreview(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     val theme = LocalMadTheme.current
@@ -282,9 +416,9 @@ fun GlancePreview(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     }
     Box(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(lookCorner())
             .background(glancePanelColor(vm.glanceSettings, theme.colors.card))
-            .border(1.5.dp, theme.colors.primary, RoundedCornerShape(16.dp))
+            .border(1.5.dp, theme.colors.primary, lookCorner())
             .nestedScroll(holdScroll),
     ) {
         MadGlanceWidget(
@@ -296,10 +430,22 @@ fun GlancePreview(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     }
 }
 
+private fun GlanceSettings.elementColor(id: String, fallback: Color): Color {
+    val stored = colors[id] ?: return fallback
+    return Color(stored.toInt())
+}
+
 @Composable
-private fun GlanceClock(style: GlanceClockStyle, now: Date, clockSp: TextUnit, type: GlanceType) {
+private fun GlanceClock(
+    style: GlanceClockStyle,
+    now: Date,
+    clockSp: TextUnit,
+    type: GlanceType,
+    ink: Color,
+    accent: Color,
+) {
     val context = LocalContext.current
-    val c = LocalMadTheme.current.colors.fg
+    val c = ink
     val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
     val time = SimpleDateFormat(pattern, Locale.getDefault()).format(now)
     val family = glanceFontFamily(type.font)
@@ -341,7 +487,7 @@ private fun GlanceClock(style: GlanceClockStyle, now: Date, clockSp: TextUnit, t
             modifier = Modifier.fillMaxWidth(),
         )
         GlanceClockStyle.ANALOG, GlanceClockStyle.ANALOG_NUMBERS, GlanceClockStyle.ANALOG_MINIMAL ->
-            AnalogClock(style, now, type.font, type.scale, Modifier.fillMaxSize())
+            AnalogClock(style, now, type.font, type.scale, ink, accent, Modifier.fillMaxSize())
     }
 }
 
@@ -351,14 +497,16 @@ private fun AnalogClock(
     now: Date,
     font: GlanceFont,
     scale: Float,
+    ink: Color,
+    accentInk: Color,
     modifier: Modifier = Modifier,
 ) {
     val cal = Calendar.getInstance().apply { time = now }
     val hour = cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f
     val minute = cal.get(Calendar.MINUTE) + cal.get(Calendar.SECOND) / 60f
     val second = cal.get(Calendar.SECOND).toFloat()
-    val fg = LocalMadTheme.current.colors.fg
-    val accent = LocalMadTheme.current.colors.primary
+    val fg = ink
+    val accent = accentInk
     Canvas(modifier) {
         val span = scale.coerceIn(0.6f, 2f)
         val radius = min(size.width, size.height) / 2f * (0.9f * span).coerceAtMost(0.96f)
@@ -461,52 +609,76 @@ private fun GlanceWeather(
     style: GlanceWeatherStyle,
     label: String,
     color: Color,
+    accent: Color,
     fontSize: TextUnit,
     family: FontFamily,
     weight: FontWeight,
 ) {
     val (condition, temp) = splitWeatherLabel(label)
-    if (style == GlanceWeatherStyle.STACKED && temp != null) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Text(
-                temp,
-                color = color,
-                fontSize = fontSize,
-                fontFamily = family,
-                fontWeight = weight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                condition,
-                color = color.copy(alpha = 0.75f),
-                fontSize = (fontSize.value * 0.72f).sp,
-                fontFamily = family,
-                fontWeight = weight,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+    BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.Center) {
+        val tall = maxHeight > maxWidth
+        val stacked = temp != null && (style == GlanceWeatherStyle.STACKED || (style == GlanceWeatherStyle.TEXT && tall))
+        if (stacked) {
+            val condAsked = fontSize.value * 0.72f
+            val scale = with(LocalDensity.current) {
+                val room = maxHeight.toPx()
+                val needed = fontSize.toPx() + condAsked.sp.toPx() + 2.dp.toPx()
+                if (needed > room && needed > 0f) (room / needed).coerceIn(0.45f, 1f) else 1f
+            }
+            val tempSp = (fontSize.value * scale).coerceAtLeast(8f).sp
+            val condSp = (condAsked * scale).coerceAtLeast(7f).sp
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                GlanceLine(temp, accent, tempSp, family, weight)
+                GlanceLine(condition, color, condSp, family, weight)
+            }
+        } else {
+            val line = if (temp != null && style == GlanceWeatherStyle.TEXT) "$temp · $condition" else glanceWeatherText(style, label)
+            val scale = with(LocalDensity.current) {
+                val room = maxHeight.toPx()
+                val asked = fontSize.toPx()
+                if (asked > room && asked > 0f) (room / asked).coerceIn(0.5f, 1f) else 1f
+            }
+            GlanceLine(
+                line,
+                if (temp != null) accent else color,
+                (fontSize.value * scale).coerceAtLeast(8f).sp,
+                family,
+                weight,
             )
         }
-        return
     }
+}
+
+@Composable
+private fun GlanceLine(
+    text: String,
+    color: Color,
+    fontSize: TextUnit,
+    family: FontFamily,
+    weight: FontWeight,
+) {
     Text(
-        glanceWeatherText(style, label),
+        text,
         color = color,
         fontSize = fontSize,
+        lineHeight = fontSize,
         fontFamily = family,
         fontWeight = weight,
-        maxLines = 2,
+        maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
+        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false)),
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 
 @Composable
 private fun GlanceUnread(
+    ink: Color?,
     style: GlanceUnreadStyle,
     unread: List<com.madlauncher.data.UnreadApp>,
+    badgeStyle: IconBadgeStyle,
     clicksEnabled: Boolean,
     arrange: Boolean,
     onClick: () -> Unit,
@@ -516,16 +688,16 @@ private fun GlanceUnread(
     family: FontFamily,
     weight: FontWeight,
 ) {
-    val muted = LocalMadTheme.current.colors.muted
-    val primary = LocalMadTheme.current.colors.primary
+    val muted = ink ?: LocalMadTheme.current.colors.muted
+    val primary = ink ?: LocalMadTheme.current.colors.primary
     if (unread.isEmpty() && !arrange && style != GlanceUnreadStyle.COUNT) return
     val count = unread.sumOf { it.count.coerceAtLeast(1) }
     when (style) {
         GlanceUnreadStyle.ICONS -> {
             if (unread.isNotEmpty()) {
-                UnreadIconRow(unread, clicksEnabled, onClick, iconSize, type)
+                UnreadIconRow(unread, clicksEnabled, onClick, iconSize, badgeStyle)
             } else if (arrange) {
-                Text("Apps", color = muted, fontSize = metaSp, fontFamily = family, fontWeight = weight)
+                Text("Badges", color = muted, fontSize = metaSp, fontFamily = family, fontWeight = weight)
             }
         }
         GlanceUnreadStyle.COUNT -> GlanceTapZone(clicksEnabled, onClick, {}, Modifier.fillMaxSize()) {
@@ -644,7 +816,7 @@ private fun GlanceStat(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
-                        .clip(RoundedCornerShape(3.dp))
+                        .clip(lookCorner())
                         .background(color.copy(alpha = 0.2f)),
                 ) {
                     if (value >= 0) {
@@ -652,7 +824,7 @@ private fun GlanceStat(
                             modifier = Modifier
                                 .fillMaxWidth(value / 100f)
                                 .fillMaxSize()
-                                .background(accent, RoundedCornerShape(3.dp)),
+                                .background(accent, lookCorner()),
                         )
                     }
                 }
@@ -675,7 +847,7 @@ fun glanceElementShort(id: String): String = when (id) {
     GlanceElements.CLOCK -> "Clock"
     GlanceElements.DATE -> "Date"
     GlanceElements.WEATHER -> "Weather"
-    GlanceElements.UNREAD -> "Apps"
+    GlanceElements.UNREAD -> "Badges"
     GlanceElements.BATTERY -> "Batt"
     GlanceElements.CPU -> "CPU"
     GlanceElements.RAM -> "RAM"
@@ -693,7 +865,7 @@ private fun GlanceTapZone(
 ) {
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(lookCorner())
             .then(
                 if (enabled) {
                     Modifier.combinedClickable(onClick = onClick, onLongClick = onLongPress)
@@ -714,27 +886,24 @@ private fun UnreadIconRow(
     clicksEnabled: Boolean,
     onClick: () -> Unit,
     iconSize: Dp = 28.dp,
-    type: GlanceType = GlanceType(),
+    badgeStyle: IconBadgeStyle = IconBadgeStyle.NUMBER,
 ) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.then(if (clicksEnabled) Modifier.clickable(onClick = onClick) else Modifier),
     ) {
         unread.take(6).forEach { u ->
-            Box(
-                modifier = Modifier
-                    .size(iconSize)
-                    .clip(CircleShape)
-                    .background(LocalMadTheme.current.colors.primary.copy(alpha = 0.18f))
-                    .border(1.dp, LocalMadTheme.current.colors.primary.copy(alpha = 0.4f), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    u.appName.take(1),
-                    color = LocalMadTheme.current.colors.primary,
-                    fontSize = (iconSize.value * 0.42f).sp,
-                    fontFamily = glanceFontFamily(type.font),
-                    fontWeight = glanceFontWeight(type.weight),
+            Box(modifier = Modifier.size(iconSize)) {
+                PackageAppIcon(
+                    packageName = u.packageName,
+                    contentDescription = u.appName,
+                    size = iconSize,
+                )
+                NotificationIconBadge(
+                    count = u.count.coerceAtLeast(1),
+                    style = badgeStyle,
+                    modifier = Modifier.align(Alignment.TopEnd),
                 )
             }
         }
@@ -752,9 +921,9 @@ fun MultiPreview(vm: LauncherViewModel, itemId: String, modifier: Modifier = Mod
     }
     Box(
         modifier
-            .clip(RoundedCornerShape(16.dp))
+            .clip(lookCorner())
             .background(multiPanelColor(board, theme.colors.card))
-            .border(1.5.dp, theme.colors.primary, RoundedCornerShape(16.dp))
+            .border(1.5.dp, theme.colors.primary, lookCorner())
             .nestedScroll(holdScroll),
     ) {
         MadMultiWidget(
@@ -799,11 +968,11 @@ fun MadMultiWidget(
                 modifier = Modifier
                     .offset(x = maxWidth * box.x, y = maxHeight * box.y)
                     .size(width = maxWidth * box.w, height = maxHeight * box.h)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .then(
                         if (arrange) {
                             Modifier
-                                .border(1.dp, theme.colors.primary.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                .border(1.dp, theme.colors.primary.copy(alpha = 0.65f), lookCorner())
                                 .pointerInput(itemId, index) {
                                     detectDragGestures(
                                         onDragEnd = {

@@ -2,6 +2,7 @@ package com.madlauncher.ui.settings
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.madlauncher.BuildConfig
@@ -23,9 +25,10 @@ import com.madlauncher.about.ActionModule
 import com.madlauncher.about.OssCredit
 import com.madlauncher.about.OssCredits
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
-fun AboutPage() {
+fun AboutPage(onShowTour: (() -> Unit)? = null) {
     val context = LocalContext.current
     val kind = if (BuildConfig.ACTION_BOX_APP) {
         stringResource(R.string.about_build_kind_actionbox)
@@ -50,15 +53,82 @@ fun AboutPage() {
         color = LocalMadTheme.current.colors.fg,
         fontSize = 14.sp,
     )
+    if (onShowTour != null && !BuildConfig.ACTION_BOX_APP) {
+        val colors = LocalMadTheme.current.colors
+        Text(
+            stringResource(R.string.tour_show),
+            color = colors.bg,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 12.dp)
+                .fillMaxWidth()
+                .clip(lookCorner())
+                .background(colors.primary)
+                .clickable(onClick = onShowTour)
+                .padding(vertical = 12.dp),
+        )
+    }
     Text(
         stringResource(R.string.about_build_explain),
         color = LocalMadTheme.current.colors.muted,
         fontSize = 13.sp,
     )
-    SectionLabel(stringResource(R.string.about_ddg_heading))
+    SectionLabel(stringResource(R.string.about_oss_heading))
+    Text(
+        stringResource(R.string.about_oss_body),
+        color = LocalMadTheme.current.colors.muted,
+        fontSize = 13.sp,
+    )
+    AboutLink(stringResource(R.string.about_oss_repo)) {
+        openAboutLink(context, OssCredits.REPO)
+    }
+    SectionLabel(stringResource(R.string.about_launcher_heading))
+    Text(
+        stringResource(R.string.about_launcher_body),
+        color = LocalMadTheme.current.colors.muted,
+        fontSize = 13.sp,
+    )
+    OssCredits.launcher.forEach { credit ->
+        CreditBlock(credit) { openAboutLink(context, it) }
+    }
+    SectionLabel(stringResource(R.string.about_actionbox_heading))
+    Text(
+        stringResource(R.string.about_actionbox_body),
+        color = LocalMadTheme.current.colors.muted,
+        fontSize = 13.sp,
+    )
     Text(
         stringResource(R.string.about_ddg_body),
         color = LocalMadTheme.current.colors.muted,
+        fontSize = 13.sp,
+    )
+    SectionLabel(stringResource(R.string.about_ddg_complete_heading))
+    Text(
+        stringResource(R.string.about_ddg_complete_body),
+        color = LocalMadTheme.current.colors.muted,
+        fontSize = 13.sp,
+    )
+    Text(
+        "• ${stringResource(R.string.about_ddg_offering_browser)}",
+        color = LocalMadTheme.current.colors.fg,
+        fontSize = 13.sp,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    Text(
+        "• ${stringResource(R.string.about_ddg_offering_email)}",
+        color = LocalMadTheme.current.colors.fg,
+        fontSize = 13.sp,
+    )
+    Text(
+        "• ${stringResource(R.string.about_ddg_offering_ai)}",
+        color = LocalMadTheme.current.colors.fg,
+        fontSize = 13.sp,
+    )
+    Text(
+        "• ${stringResource(R.string.about_ddg_offering_pro)}",
+        color = LocalMadTheme.current.colors.fg,
         fontSize = 13.sp,
     )
     AboutLink(stringResource(R.string.about_ddg_play)) {
@@ -67,25 +137,19 @@ fun AboutPage() {
     AboutLink(stringResource(R.string.about_ddg_store)) {
         openAboutLink(context, OssCredits.DUCKDUCKGO_MARKET)
     }
-    if (BuildConfig.ACTION_BOX_APP) {
-        SectionLabel(stringResource(R.string.about_modules_heading))
-        Text(
-            stringResource(R.string.about_modules_body),
-            color = LocalMadTheme.current.colors.muted,
-            fontSize = 13.sp,
-        )
-        ActionBoxModules.all.forEach { module ->
-            ModuleBlock(module) { openAboutLink(context, it) }
-        }
-    }
-    SectionLabel(stringResource(R.string.about_credits_heading))
+    SectionLabel(stringResource(R.string.about_modules_heading))
     Text(
-        stringResource(R.string.about_credits_body),
+        stringResource(R.string.about_modules_body),
         color = LocalMadTheme.current.colors.muted,
         fontSize = 13.sp,
     )
-    OssCredits.all.forEach { credit ->
-        CreditBlock(credit) { openAboutLink(context, it) }
+    ActionBoxModules.all.forEach { module ->
+        ModuleBlock(module) { openAboutLink(context, it) }
+    }
+    if (OssCredits.actionBox.isNotEmpty()) {
+        OssCredits.actionBox.forEach { credit ->
+            CreditBlock(credit) { openAboutLink(context, it) }
+        }
     }
 }
 
@@ -105,7 +169,7 @@ private fun CreditBlock(credit: OssCredit, onLink: (String) -> Unit) {
             color = c.primary,
             fontSize = 13.sp,
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
+                .clip(lookCorner())
                 .clickable { onLink(credit.authorUrl) }
                 .padding(vertical = 2.dp),
         )
@@ -114,7 +178,7 @@ private fun CreditBlock(credit: OssCredit, onLink: (String) -> Unit) {
             color = c.primary,
             fontSize = 12.sp,
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
+                .clip(lookCorner())
                 .clickable { onLink(credit.projectUrl) }
                 .padding(vertical = 2.dp),
         )
@@ -133,7 +197,7 @@ private fun ModuleBlock(module: ActionModule, onLink: (String) -> Unit) {
                 color = c.primary,
                 fontSize = 13.sp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(lookCorner())
                     .clickable { onLink(module.url) }
                     .padding(vertical = 2.dp),
             )
@@ -150,7 +214,7 @@ private fun AboutLink(label: String, onClick: () -> Unit) {
         fontWeight = FontWeight.Medium,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .clickable(onClick = onClick)
             .padding(vertical = 8.dp),
     )

@@ -2,16 +2,22 @@ package com.madlauncher
 
 import android.app.Activity
 import android.app.Application
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.CreationExtras
+import androidx.lifecycle.viewmodel.MutableCreationExtras
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
-import android.content.res.Configuration
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import com.madlauncher.action.ActionApps
 import com.madlauncher.action.CommandAliases
+import com.madlauncher.action.CommonAppShortcuts
 import com.madlauncher.action.UserShortcuts
 import com.madlauncher.action.IntentExecutor
 import com.madlauncher.data.ContactsRepository
@@ -21,14 +27,22 @@ import com.madlauncher.data.IconStyleStore
 import com.madlauncher.data.LocalStore
 import com.madlauncher.data.MadShadeWindows
 import com.madlauncher.data.SettingsExternalBackup
-import com.madlauncher.notif.MessagingAppRegistry
 import com.madlauncher.notif.SmsInboxMonitor
 import com.madlauncher.notif.SystemShadeController
 import com.madlauncher.widget.MadAppWidgetHost
 import kotlinx.coroutines.launch
-import java.util.Locale
 
-class MadApp : Application() {
+class MadApp : Application(), ViewModelStoreOwner, HasDefaultViewModelProviderFactory {
+    override val viewModelStore: ViewModelStore = ViewModelStore()
+
+    override val defaultViewModelProviderFactory: ViewModelProvider.Factory
+        get() = ViewModelProvider.AndroidViewModelFactory.getInstance(this)
+
+    override val defaultViewModelCreationExtras: CreationExtras
+        get() = MutableCreationExtras().apply {
+            set(ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY, this@MadApp)
+        }
+
     lateinit var appsRepo: InstalledAppsRepository
         private set
     lateinit var contacts: ContactsRepository
@@ -91,25 +105,23 @@ class MadApp : Application() {
             return
         }
         if (!NavShortcutBridge.enabled) return
-        if (!NavShortcutBridge.settings.experimentalMadWindows) {
-            com.madlauncher.notif.SystemShadeController.openStockPanel(this, panel)
-            return
-        }
-        // Suppress Home first so any REORDER_TO_FRONT home intent cannot wipe the panel.
-        LauncherCommands.request(panel)
-        mainHandler.post {
-            panelOpener?.invoke(panel)
-        }
+        com.madlauncher.notif.SystemShadeController.openStockPanel(this, panel)
     }
 
     private val launcherAppsCallback = object : LauncherApps.Callback() {
         override fun onPackageAdded(packageName: String, user: UserHandle) = AppsReloadBus.request()
         override fun onPackageRemoved(packageName: String, user: UserHandle) = AppsReloadBus.request()
         override fun onPackageChanged(packageName: String, user: UserHandle) = AppsReloadBus.request()
-        override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = AppsReloadBus.request()
-        override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = AppsReloadBus.request()
-        override fun onPackagesSuspended(packageNames: Array<out String>?, user: UserHandle?) = AppsReloadBus.request()
-        override fun onPackagesUnsuspended(packageNames: Array<out String>?, user: UserHandle?) = AppsReloadBus.request()
+        // Recents "Clear all" / force-stop floods available+unavailable. Icons do not change —
+        // reloading every launchable icon here made home take 30s+ to fill back in.
+        override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) {
+            if (replacing) AppsReloadBus.request()
+        }
+        override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) {
+            if (replacing) AppsReloadBus.request()
+        }
+        override fun onPackagesSuspended(packageNames: Array<out String>?, user: UserHandle?) = Unit
+        override fun onPackagesUnsuspended(packageNames: Array<out String>?, user: UserHandle?) = Unit
     }
 
     override fun startActivity(intent: Intent) {
@@ -123,7 +135,7 @@ class MadApp : Application() {
     }
 
     override fun attachBaseContext(base: Context) {
-        if (BuildConfig.ACTION_BOX_APP) {
+        if (BuildConfig.ACTION_BOX_APP || BuildConfig.MAD_TOOLS_APP) {
             super.attachBaseContext(base)
         } else {
             super.attachBaseContext(launcherContext(base))
@@ -133,7 +145,7 @@ class MadApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
-        if (!BuildConfig.ACTION_BOX_APP) {
+        if (!BuildConfig.ACTION_BOX_APP && !BuildConfig.MAD_TOOLS_APP) {
             // Before LocalStore loads — recover prefs wiped by uninstall when external backup exists.
             runCatching { SettingsExternalBackup.restoreIfNeeded(this) }
         }
@@ -149,21 +161,15 @@ class MadApp : Application() {
         runCatching { com.madlauncher.action.InstantModules.loadFromAssets(assets) }
         CommandAliases.replaceExtras(store.userCommandAliases)
         CommandAliases.replaceDisabledBuiltIns(store.disabledBuiltInCommandAliases)
+        CommonAppShortcuts.replaceDisabled(store.disabledCommonPhrases)
         UserShortcuts.replace(store.userShortcuts)
+        if (!BuildConfig.ACTION_BOX_APP) {
+            runCatching { com.madlauncher.tool.AwakeService.sync(this) }
+        }
+        if (BuildConfig.MAD_TOOLS_APP) return
         if (BuildConfig.ACTION_BOX_APP) {
-            LanguageOverlay.applySystemLanguage(this)
+            LanguageOverlay.followPhone(this)
             IconStyleStore.activate(this, store.appearanceSettings.iconStyleId)
-            kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                val fileName = com.madlauncher.data.SystemLanguagePack.fileNameFor(
-                    LanguageOverlay.systemLocale(),
-                ) ?: return@launch
-                val dest = java.io.File(LanguageOverlay.deviceDir(this@MadApp), fileName)
-                if (dest.exists()) return@launch
-                com.madlauncher.data.LanguageCatalog.downloadPack(
-                    this@MadApp,
-                    com.madlauncher.data.LanguagePackEntry(fileName, fileName),
-                ).onSuccess { LanguageOverlay.applySystemLanguage(this@MadApp) }
-            }
             return
         }
         widgetHost.ensureListening()
@@ -171,30 +177,14 @@ class MadApp : Application() {
         if (appearance != store.appearanceSettings) {
             store.appearanceSettings = appearance
         }
-        LanguageOverlay.migrateInstalledPacks(this)
-        val overlay = com.madlauncher.data.LanguageCodes.migrateFileName(
-            store.appearanceSettings.languageOverlay,
-        )
-        val systemPack = if (!store.languageUserPicked && overlay.isBlank()) {
-            com.madlauncher.data.SystemLanguagePack.fileNameFor(LanguageOverlay.systemLocale())
-        } else {
-            null
-        }
-        val appliedOverlay = systemPack ?: overlay
-        if (appliedOverlay != store.appearanceSettings.languageOverlay) {
-            store.appearanceSettings = store.appearanceSettings.copy(languageOverlay = appliedOverlay)
-        }
-        if (appliedOverlay == "heb.json" || appliedOverlay == "rus.json") {
-            LanguageOverlay.installBundledPack(this, appliedOverlay)
-        }
-        LanguageOverlay.load(this, appliedOverlay)
+        LanguageOverlay.followPhone(this)
         IconStyleStore.activate(this, store.appearanceSettings.iconStyleId)
         val live = store.appearanceSettings
         NavShortcutBridge.update(live)
         AppearanceBridge.update(live)
         SystemShadeController.syncWithAppearance(this, live)
         seedPlatformBridge()
-        runCatching { MessagingAppRegistry.refresh(this, actionApps) }
+        // @ packages are filled when the home model reloads apps, off the main thread.
         SmsInboxMonitor.start(this)
         com.madlauncher.platform.MadOsSetup.onAppStart(this)
         runCatching { com.madlauncher.systemui.MadNavBarOverlay.sync(this) }
@@ -202,8 +192,8 @@ class MadApp : Application() {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (BuildConfig.ACTION_BOX_APP) {
-            LanguageOverlay.applySystemLanguage(this)
+        if (!BuildConfig.MAD_TOOLS_APP) {
+            LanguageOverlay.followPhone(this)
         }
     }
 
@@ -244,7 +234,7 @@ class MadApp : Application() {
         override fun onActivityPaused(activity: Activity) {
             if (foregroundActivity === activity) foregroundActivity = null
             com.madlauncher.overlay.EdgeDockOverlay.sync(activity)
-            if (!BuildConfig.ACTION_BOX_APP) {
+            if (!BuildConfig.ACTION_BOX_APP && !BuildConfig.MAD_TOOLS_APP) {
                 kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
                     runCatching { SettingsExternalBackup.exportNow(this@MadApp) }
                 }
@@ -261,37 +251,7 @@ class MadApp : Application() {
         lateinit var instance: MadApp
             private set
 
-        fun englishContext(base: Context): Context = configurationContext(base, Locale.US)
-
-        /** Hebrew ships in the APK. A Hebrew phone uses it until Settings picks another language. */
-        fun launcherContext(base: Context): Context {
-            val prefs = base.getSharedPreferences("mad_store", Context.MODE_PRIVATE)
-            val saved = runCatching {
-                val raw = prefs.getString("appearance", null) ?: return@runCatching ""
-                org.json.JSONObject(raw).optString("languageOverlay", "")
-            }.getOrDefault("")
-            val overlay = com.madlauncher.data.LanguageCodes.migrateFileName(saved)
-            val picked = prefs.getBoolean("language_user_picked", false)
-            val systemHebrew = runCatching {
-                val lang = base.resources.configuration.locales[0].language
-                lang == "he" || lang == "iw"
-            }.getOrDefault(false)
-            val hebrew = overlay == "heb.json" || (!picked && overlay.isBlank() && systemHebrew)
-            return configurationContext(base, if (hebrew) Locale.forLanguageTag("he") else Locale.US)
-        }
-
-        private fun configurationContext(base: Context, locale: Locale): Context {
-            Locale.setDefault(locale)
-            val baseConfig = base.resources.configuration
-            val config = Configuration(baseConfig)
-            config.setLocale(locale)
-            config.setLayoutDirection(locale)
-            // Keep system font size / bold-text slider (setLocale can drop accessibility fields on OEMs).
-            config.fontScale = baseConfig.fontScale
-            if (android.os.Build.VERSION.SDK_INT >= 31) {
-                config.fontWeightAdjustment = baseConfig.fontWeightAdjustment
-            }
-            return base.createConfigurationContext(config)
-        }
+        /** The phone language picks values-he or values-ru. Do not force English. */
+        fun launcherContext(base: Context): Context = base
     }
 }

@@ -2,6 +2,9 @@ package com.madlauncher.ui
 
 import android.app.Activity
 import android.graphics.BitmapFactory
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,13 +15,17 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -40,12 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -64,30 +74,40 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.madlauncher.LauncherCommands
 import com.madlauncher.MadApp
 import com.madlauncher.R
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import com.madlauncher.data.GestureActionId
 import com.madlauncher.data.GestureId
 import com.madlauncher.data.HomePageKind
+import com.madlauncher.data.MadLookId
 import com.madlauncher.data.NavShortcutKind
 import com.madlauncher.data.NavShortcutMode
 import com.madlauncher.NavShortcutBridge
 import com.madlauncher.data.LauncherViewModel
-import com.madlauncher.ui.settings.SettingsOverlay
 import com.madlauncher.ui.theme.LocalMadTheme
 import com.madlauncher.ui.theme.MadLauncherTheme
 import java.io.File
 import androidx.compose.ui.platform.LocalContext
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun LauncherScreen(rootModifier: Modifier = Modifier) {
-    val vm: LauncherViewModel = viewModel()
+    val vm: LauncherViewModel = viewModel(
+        viewModelStoreOwner = LocalContext.current.applicationContext as com.madlauncher.MadApp,
+    )
     var rootCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val wallpaperCropLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         vm.onSystemWallpaperCropFinished(result.resultCode == Activity.RESULT_OK)
     }
+    val context = LocalContext.current
     val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        uri?.let { picked ->
-            val crop = vm.prepareWallpaperUri(picked)
+        if (uri == null) return@rememberLauncherForActivityResult
+        val type = context.contentResolver.getType(uri).orEmpty()
+        if (type.startsWith("image")) {
+            val crop = vm.prepareWallpaperUri(uri)
             if (crop != null) wallpaperCropLauncher.launch(crop)
+        } else {
+            vm.handLiveWallpaperFile(uri)
         }
     }
     val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -96,18 +116,17 @@ fun LauncherScreen(rootModifier: Modifier = Modifier) {
     val stickyImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         if (uris.isNotEmpty()) vm.addStickyImages(uris)
     }
-    val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { picked ->
-            runCatching {
-                val name = "font_${System.currentTimeMillis()}.ttf"
-                val out = File(vm.getApplication<android.app.Application>().filesDir, name)
-                vm.getApplication<android.app.Application>().contentResolver.openInputStream(picked)?.use { input ->
-                    out.outputStream().use { output -> input.copyTo(output) }
-                }
-                vm.setCustomFont(out.absolutePath)
-            }
-        }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val press = vm.displayAppearance
+    val iconPress = androidx.compose.runtime.remember(press.iconLongPressMs, press.iconDragSlopDp, press.lockHomeLayout, density) {
+        val slop = with(density) { press.iconDragSlopDp.dp.toPx() }
+        IconPressPolicy(
+            menuDelayMs = press.iconLongPressMs.toLong(),
+            dragSlopPx = slop,
+            dragEnabled = !press.lockHomeLayout,
+        )
     }
+    androidx.compose.runtime.CompositionLocalProvider(LocalIconPressPolicy provides iconPress) {
     MadLauncherTheme(
         appearance = vm.displayAppearance,
         refreshKey = vm.appearanceEpoch,
@@ -117,11 +136,11 @@ fun LauncherScreen(rootModifier: Modifier = Modifier) {
             vm = vm,
             rootModifier = rootModifier,
             onRootPositioned = { rootCoords = it },
-            wallpaperPicker = { wallpaperPicker.launch("image/*") },
+            wallpaperPicker = { mime -> wallpaperPicker.launch(mime) },
             iconPicker = { iconPicker.launch("image/*") },
-            fontPicker = { fontPicker.launch(arrayOf("font/*", "application/octet-stream")) },
             stickyImagePicker = { stickyImagePicker.launch("image/*") },
         )
+    }
     }
 }
 
@@ -130,9 +149,8 @@ private fun LauncherScreenBody(
     vm: LauncherViewModel,
     rootModifier: Modifier,
     onRootPositioned: (LayoutCoordinates) -> Unit,
-    wallpaperPicker: () -> Unit,
+    wallpaperPicker: (String) -> Unit,
     iconPicker: () -> Unit,
-    fontPicker: () -> Unit,
     stickyImagePicker: () -> Unit,
 ) {
     val theme = LocalMadTheme.current
@@ -173,8 +191,10 @@ private fun LauncherScreenBody(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                vm.refreshGrants()
-                vm.refreshSystemRecents()
+                vm.onHomeResume()
+            }
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                vm.onHostPause()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -188,12 +208,23 @@ private fun LauncherScreenBody(
         app?.backHandler = { vm.handleBack() }
         app?.homeHandler = { vm.homePressed() }
         try {
-            LauncherCommands.pendingOpen.collect { panel ->
-                if (panel != null) {
-                    vm.openFromOverlay(panel)
-                    LauncherCommands.pendingOpen.value = null
+            launch {
+                LauncherCommands.pendingOpen.collect { panel ->
+                    if (panel != null) {
+                        vm.openFromOverlay(panel)
+                        LauncherCommands.pendingOpen.value = null
+                    }
                 }
             }
+            launch {
+                LauncherCommands.pendingNav.collect { run ->
+                    if (run != null) {
+                        vm.runNavShortcut(run.action, run.packageName, run.intentUri, run.title)
+                        LauncherCommands.pendingNav.value = null
+                    }
+                }
+            }
+            awaitCancellation()
         } finally {
             if (app?.panelOpener != null) {
                 app.panelOpener = null
@@ -228,6 +259,7 @@ private fun LauncherScreenBody(
             .onPreviewKeyEvent { event ->
                 val enter = event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.DirectionCenter
                 if (!enter) return@onPreviewKeyEvent false
+                if (vm.setupOpen || vm.tourOpen) return@onPreviewKeyEvent true
                 if (!(vm.actionBoxOpen || vm.eatActionEnter)) return@onPreviewKeyEvent false
                 if (event.type == KeyEventType.KeyUp) {
                     if (vm.actionBoxOpen) vm.runPrimaryAction()
@@ -260,7 +292,19 @@ private fun LauncherScreenBody(
                     enabled = vm.displayAppearance.landscapeRotateContents,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    Column(modifier = Modifier.fillMaxSize()) {
+                    val searchBlur = vm.actionBoxOpen &&
+                        vm.displayAppearance.blurEnabled &&
+                        Build.VERSION.SDK_INT >= 31
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (searchBlur) {
+                                    renderEffect = RenderEffect.createBlurEffect(48f, 48f, Shader.TileMode.CLAMP)
+                                        .asComposeRenderEffect()
+                                }
+                            },
+                    ) {
                         HomeDesktop(
                             vm = vm,
                             modifier = Modifier
@@ -284,7 +328,7 @@ private fun LauncherScreenBody(
                 if (vm.homeEditMode) {
                     HomeCustomizeSheet(
                         vm = vm,
-                        onPickWallpaper = wallpaperPicker,
+                        onPickWallpaperFile = wallpaperPicker,
                         modifier = Modifier
                             .zIndex(12f)
                             .align(Alignment.BottomCenter)
@@ -346,36 +390,59 @@ private fun LauncherScreenBody(
                         apps = vm.recents.toList(),
                         onLaunch = { vm.launchApp(it) },
                         onClose = { vm.closeRecents() },
+                        onDismiss = { vm.dismissRecent(it) },
+                        onDismissAll = { vm.dismissAllRecents() },
                         showUsageAccessHint = !vm.hasUsageAccess,
                         onUsageAccess = { vm.openUsageAccessSettings() },
                     )
                 }
-                if (vm.useMadShadeWindows && vm.notificationsOpen) {
-                    NotificationsPanel(vm)
-                }
-                if (vm.useMadShadeWindows && vm.quickSettingsOpen) {
-                    QuickSettingsPanel(vm)
+                if (vm.wallpaperThemePrompt) {
+                    WallpaperThemePrompt(
+                        onYes = { vm.acceptWallpaperTheme() },
+                        onNo = { vm.declineWallpaperTheme() },
+                        modifier = Modifier.zIndex(80f),
+                    )
                 }
                 if (vm.actionBoxOpen) {
                     val imeBottom = rememberImeBottomDp()
                     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val actionBottom = actionBoxLiftDp(imeBottom, navBottom, closedDock = 96.dp)
-                    val screenH = LocalConfiguration.current.screenHeightDp.dp
-                    val expandedMax = (screenH - actionBottom - statusBarHeight - 88.dp)
-                        .coerceIn(120.dp, 520.dp)
+                    val actionBottom = actionBoxLiftDp(imeBottom, navBottom, closedDock = 12.dp)
+                    val look = vm.displayAppearance.madLook
+                    val styled = vm.displayAppearance.madLookChosen
+                    val edge = when {
+                        !styled -> 16.dp
+                        look == MadLookId.INK || look == MadLookId.SHELF || look == MadLookId.BIT_8 || look == MadLookId.ARMOUR || look == MadLookId.EINK -> 4.dp
+                        else -> 12.dp
+                    }
+                    val scrim = when {
+                        !styled -> 0.2f
+                        look == MadLookId.GLASS -> 0.08f
+                        look == MadLookId.INK || look == MadLookId.SHELF -> 0.38f
+                        else -> 0.18f
+                    }
+                    Box(
+                        modifier = Modifier
+                            .zIndex(29f)
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = scrim))
+                            .clickable(
+                                indication = null,
+                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            ) { vm.closeActionBox() },
+                    )
                     ActionBox(
                         vm = vm,
-                        expandedMaxHeight = expandedMax,
+                        expandedMaxHeight = 800.dp,
                         modifier = Modifier
                             .zIndex(30f)
                             .align(Alignment.BottomCenter)
-                            .padding(start = 16.dp, end = 16.dp, bottom = actionBottom)
-                            .fillMaxWidth(0.92f)
-                            .widthIn(max = 360.dp),
+                            .padding(start = edge, end = edge, bottom = actionBottom)
+                            .fillMaxWidth()
+                            .then(
+                                if (vm.isolatedAppSearch) Modifier.wrapContentHeight()
+                                else Modifier.fillMaxHeight(0.92f),
+                            ),
                     )
-                }
-                if (vm.settingsOpen) {
-                    SettingsOverlay(vm = vm, onPickFont = fontPicker, modifier = Modifier.align(Alignment.Center))
                 }
                 if (vm.openFolderId != null) {
                     OpenFolderOverlay(
@@ -384,9 +451,6 @@ private fun LauncherScreenBody(
                             .zIndex(36f)
                             .fillMaxSize(),
                     )
-                }
-                if (vm.setupOpen) {
-                    SetupPanel(vm)
                 }
                 if (vm.widgetPickerOpen) {
                     HomeWidgetPicker(
@@ -403,6 +467,12 @@ private fun LauncherScreenBody(
                             .padding(start = 24.dp, end = 24.dp, bottom = 108.dp)
                             .fillMaxWidth()
                             .widthIn(max = 360.dp),
+                    )
+                }
+                if (vm.searchCreator != null) {
+                    SearchCreatorSheet(
+                        vm = vm,
+                        modifier = Modifier.zIndex(90f),
                     )
                 }
                 if (vm.appMenu != null && vm.appHold == null) {
@@ -438,7 +508,7 @@ private fun LauncherScreenBody(
                         val app = vm.dockPickApp!!
                         Column(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(18.dp))
+                                .clip(lookCorner())
                                 .background(theme.colors.card.copy(alpha = 0.97f))
                                 .padding(12.dp)
                                 .widthIn(max = 280.dp),
@@ -477,10 +547,13 @@ private fun LauncherScreenBody(
                         color = theme.colors.bg,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(lookCorner())
                             .background(theme.colors.accent)
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
+                }
+                if (vm.swallowPointer) {
+                    SwallowPointerShield(Modifier.zIndex(200f))
                 }
                 }
             }
@@ -515,8 +588,39 @@ private fun LauncherScreenBody(
                     },
             )
 
+        if (vm.setupOpen) {
+            SetupPanel(vm)
+        } else if (vm.tourOpen) {
+            DefaultThemeGuide { palette ->
+                FeatureTour(
+                    palette = palette,
+                    onDone = { vm.finishTour() },
+                    onSkip = { vm.finishTour() },
+                )
+            }
+        }
+
         }
     }
+}
+
+@Composable
+internal fun SwallowPointerShield(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(pass = PointerEventPass.Initial)
+                    down.consume()
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        event.changes.forEach { it.consume() }
+                        if (event.changes.all { !it.pressed }) break
+                    }
+                }
+            },
+    )
 }
 
 @Composable

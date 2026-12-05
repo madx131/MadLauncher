@@ -12,6 +12,8 @@ class IconShapeGeometryTest {
     private val fillOnly = listOf(
         IconShapeId.HEXAGON,
         IconShapeId.DIAMOND,
+        IconShapeId.STEPPED,
+        IconShapeId.CHAMFER,
     )
 
     @Test
@@ -25,7 +27,7 @@ class IconShapeGeometryTest {
                 assertTrue("${shape.name} y=$y", y >= -1f && y <= size + 1f)
             }
             val area = IconShapeGeometry.areaFraction(shape, size, size)
-            assertTrue("${shape.name} area=$area", area in 0.20f..0.85f)
+            assertTrue("${shape.name} area=$area", area in 0.20f..0.96f)
             assertFalse(
                 "${shape.name} corner",
                 IconShapeGeometry.contains(shape, size, size, 1f, 1f),

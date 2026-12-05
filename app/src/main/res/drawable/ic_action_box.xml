@@ -4,10 +4,16 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- The A from the MAD wordmark. The glass is Action Box. -->
     <path
-        android:fillColor="#2E3440"
-        android:pathData="M12,2A10,10 0,1 1,2 12,10 10,0 0,1 12,2z" />
+        android:fillColor="#F85800"
+        android:fillType="evenOdd"
+        android:pathData="M3.5,21.5 L12,2.2 L20.5,21.5 L17,21.5 L15.3,16 L8.7,16 L7,21.5 Z M12,7.2 L9.3,14 L14.7,14 Z" />
     <path
-        android:fillColor="#EBCB8B"
-        android:pathData="M15.5,14h-0.79l-0.28,-0.27A6.47,6.47 0,0 0,16 9.5,6.5 6.5,0 1,0 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z" />
+        android:fillColor="#FFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,6.8 A2.55,2.55 0 1 0 12.01,6.8 Z M12,8.2 A1.2,1.2 0 1 1 11.99,8.2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M13.4,12.4 L14.6,11.6 L17.1,14.8 L15.9,15.7 Z" />
 </vector>

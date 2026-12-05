@@ -35,7 +35,9 @@ object IconShapes {
     /** Hexagon and diamond reshape the fill and park the logo on [logoSlot]. */
     fun shapesFillOnly(shape: IconShapeId): Boolean = when (shape) {
         IconShapeId.HEXAGON,
-        IconShapeId.DIAMOND -> true
+        IconShapeId.DIAMOND,
+        IconShapeId.STEPPED,
+        IconShapeId.CHAMFER -> true
         else -> false
     }
 
@@ -61,6 +63,8 @@ object IconShapes {
         IconShapeId.TEARDROP -> TeardropShape
         IconShapeId.HEXAGON -> HexagonShape
         IconShapeId.DIAMOND -> DiamondShape
+        IconShapeId.STEPPED -> SteppedShape
+        IconShapeId.CHAMFER -> ChamferShape
     }
 }
 
@@ -94,6 +98,33 @@ private class OutlineShape(private val id: IconShapeId) : Shape {
 
 private val HexagonShape = OutlineShape(IconShapeId.HEXAGON)
 private val DiamondShape = OutlineShape(IconShapeId.DIAMOND)
+private val SteppedShape = OutlineShape(IconShapeId.STEPPED)
+private val ChamferShape = OutlineShape(IconShapeId.CHAMFER)
+
+/** Wide menu with stair corners. The step stays small enough that labels fit. */
+object SteppedRectShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val cap = with(density) { 12.dp.toPx() }
+        return polygonOutline(IconShapeGeometry.steppedPoints(size.width, size.height, cap))
+    }
+}
+
+/** Wide menu with one cut on each corner, capped so labels stay inside. */
+object ChamferRectShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val cap = with(density) { 12.dp.toPx() }
+        return polygonOutline(IconShapeGeometry.chamferPoints(size.width, size.height, cap))
+    }
+}
+
+private fun polygonOutline(pts: List<Pair<Float, Float>>): Outline {
+    val path = Path()
+    if (pts.size < 3) return Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, 0f, 0f))
+    path.moveTo(pts[0].first, pts[0].second)
+    for (i in 1 until pts.size) path.lineTo(pts[i].first, pts[i].second)
+    path.close()
+    return Outline.Generic(path)
+}
 
 /** Points are fractions of the slot (0–1, y grows downward). */
 private class NormalizedPolylineShape(

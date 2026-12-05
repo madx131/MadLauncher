@@ -2,10 +2,12 @@ package com.madlauncher.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,8 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,14 +39,17 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.CompareArrows
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import com.madlauncher.ui.theme.MadSwitch
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.asImageBitmap
@@ -66,8 +74,8 @@ import androidx.compose.ui.res.stringResource
 import com.madlauncher.data.DockAutoHide
 import com.madlauncher.data.EdgeSide
 import com.madlauncher.data.ExperimentalGrants
-import com.madlauncher.data.LanguageCatalog
 import com.madlauncher.data.LanguagePackEntry
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -78,20 +86,38 @@ import kotlinx.coroutines.launch
 import com.madlauncher.data.HomeLayout
 import com.madlauncher.data.AppearanceSettings
 import com.madlauncher.data.GestureActionId
+import com.madlauncher.data.ColorSource
+import com.madlauncher.data.GlanceElements
+import com.madlauncher.data.GlanceSettings
+import com.madlauncher.ui.theme.MadColors
+import com.madlauncher.ui.theme.applyLauncherColors
+import com.madlauncher.ui.theme.sourceColors
 import com.madlauncher.data.GestureId
+import com.madlauncher.data.DrawerLayoutId
+import com.madlauncher.data.DrawerSortId
 import com.madlauncher.data.FolderViewId
 import com.madlauncher.data.IconBadgeStyle
+import com.madlauncher.data.IconFinishId
 import com.madlauncher.data.IconShapeId
+import com.madlauncher.data.LookBorderId
+import com.madlauncher.data.MenuShapeId
+import com.madlauncher.ui.theme.activeMenuShape
+import com.madlauncher.ui.theme.menuOutline
+import com.madlauncher.ui.theme.lookTypeface
+import com.madlauncher.ui.theme.surfaceOutline
 import com.madlauncher.data.MadShadeWindows
 import com.madlauncher.data.NavShortcutKind
-import com.madlauncher.data.NavShortcutMode
 import com.madlauncher.data.NavShortcutPlacement
 import com.madlauncher.data.NavShortcutPlacements
 import com.madlauncher.data.NavShortcutSlot
+import com.madlauncher.data.MadFontId
+import com.madlauncher.data.MadLookId
 import com.madlauncher.data.PageEffectId
 import com.madlauncher.data.PaletteId
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.platform.FeatureStatus
+import com.madlauncher.ui.HomeStyleChoices
+import com.madlauncher.ui.MadLookChoices
 import com.madlauncher.ui.AppIcon
 import com.madlauncher.ui.BottomDock
 import com.madlauncher.ui.edgeIconDp
@@ -99,13 +125,17 @@ import com.madlauncher.ui.maxDockIconDp
 import com.madlauncher.ui.MadShapePreview
 import com.madlauncher.ui.madString
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.LocalLookChrome
+import com.madlauncher.ui.theme.currentLookChrome
+import com.madlauncher.ui.theme.lookChrome
+import com.madlauncher.ui.theme.lookCorner
+import com.madlauncher.ui.theme.lookSurface
 import com.madlauncher.ui.theme.MadSurfaceKind
 import com.madlauncher.ui.theme.MadTheme
 import com.madlauncher.ui.theme.madSurface
 
 @Composable
 private fun commandEditTitle(id: CommandEditId?): String = when (id) {
-    CommandEditId.HOW_TO -> stringResource(R.string.action_box_howto_title)
     CommandEditId.AT -> stringResource(R.string.action_box_kind_message)
     CommandEditId.SOCIAL -> stringResource(R.string.action_box_kind_social)
     CommandEditId.CALL -> stringResource(R.string.action_box_kind_call)
@@ -113,11 +143,13 @@ private fun commandEditTitle(id: CommandEditId?): String = when (id) {
     CommandEditId.SEARCH -> stringResource(R.string.action_box_kind_search)
     CommandEditId.COMMON_APPS -> stringResource(R.string.action_box_kind_common_apps)
     CommandEditId.SEARCHABLE_APPS -> stringResource(R.string.action_box_kind_searchable_apps)
+    CommandEditId.COMPATIBLE_APPS -> stringResource(R.string.action_box_compatible_apps)
     CommandEditId.NOTES -> stringResource(R.string.action_box_kind_notes)
     CommandEditId.TRANSLATE -> stringResource(R.string.action_box_kind_translate)
     CommandEditId.NAV -> stringResource(R.string.action_box_kind_go)
     CommandEditId.STICKY -> stringResource(R.string.action_box_kind_sticky)
     CommandEditId.AI -> stringResource(R.string.action_box_kind_ai)
+    CommandEditId.GAMES -> stringResource(R.string.action_box_kind_games)
     CommandEditId.CONTACT -> stringResource(R.string.action_box_kind_contact)
     CommandEditId.ADD_CONTACT -> stringResource(R.string.action_box_kind_add_contact)
     CommandEditId.HELP -> stringResource(R.string.action_box_kind_help)
@@ -138,12 +170,21 @@ fun SettingsOverlay(
 ) {
     val route = vm.settingsRoute ?: return
     val theme = LocalMadTheme.current
+    val chrome = vm.displayAppearance.lookChrome(theme.colors)
 
     BackHandler { vm.settingsBack() }
 
     val title = when (route) {
         SettingsRoute.HUB -> stringResource(R.string.settings_route_hub)
         SettingsRoute.THEMES -> stringResource(R.string.settings_route_themes)
+        SettingsRoute.THEME_PRESETS -> stringResource(R.string.theme_presets_title)
+        SettingsRoute.THEME_STYLE -> stringResource(R.string.mad_look_title)
+        SettingsRoute.THEME_ACTION_BOX -> stringResource(R.string.theme_menu_action_box)
+        SettingsRoute.THEME_COLORS -> stringResource(R.string.theme_menu_colors)
+        SettingsRoute.THEME_TRANSPARENCY -> stringResource(R.string.theme_menu_transparency)
+        SettingsRoute.THEME_MOTION -> stringResource(R.string.theme_menu_motion)
+        SettingsRoute.THEME_HOME -> stringResource(R.string.theme_menu_home)
+        SettingsRoute.THEME_DRAWER -> stringResource(R.string.settings_app_drawer)
         SettingsRoute.ICONS -> stringResource(R.string.settings_route_icons)
         SettingsRoute.GESTURES -> stringResource(R.string.settings_route_gestures)
         SettingsRoute.FONTS -> stringResource(R.string.settings_route_fonts)
@@ -153,20 +194,26 @@ fun SettingsOverlay(
         SettingsRoute.ACTION_BOX_COMMANDS -> stringResource(R.string.action_box_commands_title)
         SettingsRoute.ACTION_BOX_COMMAND_EDIT -> commandEditTitle(vm.commandEditId)
         SettingsRoute.EXTRAS -> stringResource(R.string.settings_route_extras)
-        SettingsRoute.EXPERIMENTAL -> stringResource(R.string.settings_route_experimental)
         SettingsRoute.SOCIAL_BROWSER -> stringResource(R.string.settings_route_social_browser)
         SettingsRoute.SOCIAL_BROWSER_ABSENT -> stringResource(R.string.settings_route_social_browser_absent)
-        SettingsRoute.NOT_WORKING -> stringResource(R.string.settings_route_not_working)
         SettingsRoute.SHARE_APK -> stringResource(R.string.settings_route_share_apk)
         SettingsRoute.ABOUT -> stringResource(R.string.settings_route_about)
         SettingsRoute.GLANCE -> stringResource(R.string.settings_route_glance)
+        SettingsRoute.CHATS -> stringResource(R.string.settings_route_chats)
         SettingsRoute.MULTI -> stringResource(R.string.settings_route_multi)
     }
+    val phoneBody = MaterialTheme.typography.bodyLarge.merge(
+        androidx.compose.ui.text.TextStyle(fontFamily = chrome.font),
+    )
+    CompositionLocalProvider(
+        LocalLookChrome provides chrome,
+        androidx.compose.material3.LocalTextStyle provides phoneBody,
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
             .zIndex(50f)
-            .background(theme.colors.bg.copy(alpha = 0.35f))
+            .background(theme.colors.bg.copy(alpha = chrome.scrim.coerceAtLeast(0.72f)))
             .clickable(enabled = false) {},
     ) {
         Column(
@@ -184,13 +231,20 @@ fun SettingsOverlay(
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.settings_back), tint = theme.colors.fg)
                 }
-                Text(title, color = theme.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 20.sp, modifier = Modifier.padding(start = 4.dp))
+                Text(
+                    title,
+                    color = theme.colors.fg,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 20.sp,
+                    fontFamily = chrome.font,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .madSurface(),
+                    .lookSurface(chrome),
             ) {
                 when (route) {
                     SettingsRoute.ACTION_BOX_COMMANDS -> ActionBoxCommandsPage(vm)
@@ -199,16 +253,23 @@ fun SettingsOverlay(
                     SettingsRoute.ICONS -> IconsPage(vm)
                     SettingsRoute.EDIT_DOCKS -> EditDocksPage(vm)
                     else -> {
-                    Column(
+                    SliderScrollColumn(
                         modifier = Modifier
                             .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(14.dp),
+                            .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         when (route) {
                             SettingsRoute.HUB -> SettingsHub(vm)
                             SettingsRoute.THEMES -> ThemesPage(vm)
+                            SettingsRoute.THEME_PRESETS -> ThemePresetsPage(vm)
+                            SettingsRoute.THEME_STYLE -> ThemeStylePage(vm)
+                            SettingsRoute.THEME_ACTION_BOX -> ThemeActionBoxPage(vm)
+                            SettingsRoute.THEME_COLORS -> ThemeColorsPage(vm)
+                            SettingsRoute.THEME_TRANSPARENCY -> ThemeTransparencyPage(vm)
+                            SettingsRoute.THEME_MOTION -> ThemeMotionPage(vm)
+                            SettingsRoute.THEME_HOME -> ThemeHomePage(vm)
+                            SettingsRoute.THEME_DRAWER -> ThemeDrawerPage(vm)
                             SettingsRoute.ICONS -> Unit
                             SettingsRoute.GESTURES -> GesturesPage(vm)
                             SettingsRoute.FONTS -> FontsPage(vm, onPickFont)
@@ -216,12 +277,16 @@ fun SettingsOverlay(
                             SettingsRoute.PERMISSIONS -> PermissionsPage(vm)
                             SettingsRoute.EDIT_DOCKS -> Unit
                             SettingsRoute.EXTRAS -> ExtrasPage(vm)
-                            SettingsRoute.EXPERIMENTAL -> ExperimentalPage(vm)
+                            SettingsRoute.CHATS -> ChatsSettingsPage(vm)
                             SettingsRoute.SOCIAL_BROWSER -> SocialBrowserPage(vm)
                             SettingsRoute.SOCIAL_BROWSER_ABSENT -> SocialBrowserAbsentPage(vm)
-                            SettingsRoute.NOT_WORKING -> NotWorkingPage(vm)
                             SettingsRoute.SHARE_APK -> ShareApkPage(vm)
-                            SettingsRoute.ABOUT -> AboutPage()
+                            SettingsRoute.ABOUT -> AboutPage(
+                                onShowTour = {
+                                    vm.openTour()
+                                    vm.closeSettings()
+                                },
+                            )
                             SettingsRoute.MULTI -> MultiWidgetSettingsPage(vm)
                             SettingsRoute.ACTION_BOX_COMMANDS,
                             SettingsRoute.ACTION_BOX_COMMAND_EDIT,
@@ -232,6 +297,7 @@ fun SettingsOverlay(
                 }
             }
         }
+    }
     }
 }
 
@@ -250,15 +316,91 @@ private fun DialogButton(
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lookCorner())
             .background(if (primary) theme.colors.primary else theme.colors.secondary)
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
     )
 }
 
+private data class SettingsHit(val title: String, val subtitle: String, val route: SettingsRoute)
+
+@Composable
+private fun settingsSearchHits(): List<SettingsHit> = listOf(
+    SettingsHit(stringResource(R.string.settings_route_themes), stringResource(R.string.settings_hub_themes_subtitle), SettingsRoute.THEMES),
+    SettingsHit(stringResource(R.string.theme_presets_title), stringResource(R.string.theme_menu_themes_sub), SettingsRoute.THEME_PRESETS),
+    SettingsHit(stringResource(R.string.mad_look_title), stringResource(R.string.theme_menu_style_sub), SettingsRoute.THEME_STYLE),
+    SettingsHit(stringResource(R.string.theme_menu_action_box), stringResource(R.string.theme_menu_action_box_sub), SettingsRoute.THEME_ACTION_BOX),
+    SettingsHit(stringResource(R.string.theme_menu_colors), stringResource(R.string.theme_menu_colors_sub), SettingsRoute.THEME_COLORS),
+    SettingsHit(stringResource(R.string.theme_menu_transparency), stringResource(R.string.theme_menu_transparency_sub), SettingsRoute.THEME_TRANSPARENCY),
+    SettingsHit(stringResource(R.string.theme_menu_motion), stringResource(R.string.theme_menu_motion_sub), SettingsRoute.THEME_MOTION),
+    SettingsHit(stringResource(R.string.theme_menu_home), stringResource(R.string.theme_menu_home_sub), SettingsRoute.THEME_HOME),
+    SettingsHit(stringResource(R.string.settings_app_drawer), stringResource(R.string.theme_menu_drawer_sub), SettingsRoute.THEME_DRAWER),
+    SettingsHit(stringResource(R.string.settings_route_icons), stringResource(R.string.settings_hub_icons_subtitle), SettingsRoute.ICONS),
+    SettingsHit(stringResource(R.string.settings_route_fonts), stringResource(R.string.settings_hub_fonts_subtitle), SettingsRoute.FONTS),
+    SettingsHit(
+        stringResource(R.string.settings_route_gestures),
+        stringResource(R.string.settings_hub_gestures_subtitle) + " · " +
+            stringResource(R.string.gesture_swipe_up) + " · " +
+            stringResource(R.string.gesture_double_tap) + " · " +
+            stringResource(R.string.gesture_pinch_in),
+        SettingsRoute.GESTURES,
+    ),
+    SettingsHit(stringResource(R.string.settings_route_nav_shortcuts), stringResource(R.string.settings_hub_nav_subtitle), SettingsRoute.NAV_SHORTCUTS),
+    SettingsHit(stringResource(R.string.settings_route_glance), stringResource(R.string.settings_hub_glance_subtitle), SettingsRoute.GLANCE),
+    SettingsHit(stringResource(R.string.settings_route_multi), stringResource(R.string.settings_hub_multi_subtitle), SettingsRoute.MULTI),
+    SettingsHit(stringResource(R.string.settings_route_edit_docks), stringResource(R.string.settings_hub_docks_subtitle), SettingsRoute.EDIT_DOCKS),
+    SettingsHit(stringResource(R.string.action_box_commands_title), stringResource(R.string.action_box_commands_hub_sub), SettingsRoute.ACTION_BOX_COMMANDS),
+    SettingsHit(stringResource(R.string.settings_route_social_browser), stringResource(R.string.settings_social_browser_intro), SettingsRoute.SOCIAL_BROWSER),
+    SettingsHit(stringResource(R.string.settings_route_chats), stringResource(R.string.chats_intro), SettingsRoute.CHATS),
+    SettingsHit(stringResource(R.string.settings_route_permissions), stringResource(R.string.settings_hub_permissions_subtitle), SettingsRoute.PERMISSIONS),
+    SettingsHit(stringResource(R.string.settings_route_extras), stringResource(R.string.extras_hub_subtitle), SettingsRoute.EXTRAS),
+    SettingsHit(stringResource(R.string.settings_route_about), stringResource(R.string.about_hub_sub), SettingsRoute.ABOUT),
+)
+
+@Composable
+private fun SettingsSearchField(value: String, onChange: (String) -> Unit) {
+    val theme = LocalMadTheme.current
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        singleLine = true,
+        textStyle = TextStyle(color = theme.colors.fg, fontSize = 16.sp),
+        cursorBrush = SolidColor(theme.colors.primary),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(lookCorner())
+            .background(theme.colors.secondary)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        decorationBox = { inner ->
+            Box {
+                if (value.isEmpty()) {
+                    Text(stringResource(R.string.settings_search), color = theme.colors.muted, fontSize = 16.sp)
+                }
+                inner()
+            }
+        },
+    )
+}
+
 @Composable
 private fun SettingsHub(vm: LauncherViewModel) {
+    var query by remember { mutableStateOf("") }
+    SettingsSearchField(query) { query = it }
+    val hits = settingsSearchHits().filter { hit ->
+        val q = query.trim()
+        q.isNotEmpty() && (hit.title.contains(q, true) || hit.subtitle.contains(q, true))
+    }
+    if (query.isNotBlank()) {
+        if (hits.isEmpty()) {
+            Text(stringResource(R.string.settings_search_empty), color = LocalMadTheme.current.colors.muted, fontSize = 14.sp)
+        } else {
+            hits.forEach { hit ->
+                HubRow(hit.title, hit.subtitle) { vm.openSettingsRoute(hit.route) }
+            }
+        }
+        return
+    }
     if (vm.independentActionBox) {
         HubRow(
             stringResource(R.string.action_box_commands_title),
@@ -276,8 +418,16 @@ private fun SettingsHub(vm: LauncherViewModel) {
         return
     }
     HubRow(stringResource(R.string.settings_route_themes), stringResource(R.string.settings_hub_themes_subtitle)) { vm.openSettingsRoute(SettingsRoute.THEMES) }
-    HubRow(stringResource(R.string.settings_route_icons), stringResource(R.string.settings_hub_icons_subtitle)) { vm.openSettingsRoute(SettingsRoute.ICONS) }
     HubRow(stringResource(R.string.settings_route_gestures), stringResource(R.string.settings_hub_gestures_subtitle)) { vm.openSettingsRoute(SettingsRoute.GESTURES) }
+    HubRow(
+        stringResource(R.string.settings_route_nav_shortcuts),
+        if (com.madlauncher.platform.MadOsRuntime.isMadOs(LocalContext.current))
+            stringResource(R.string.settings_hub_nav_subtitle)
+        else
+            stringResource(R.string.settings_nav_a11y_remark),
+    ) {
+        vm.openSettingsRoute(SettingsRoute.NAV_SHORTCUTS)
+    }
     HubRow(stringResource(R.string.settings_route_glance), stringResource(R.string.settings_hub_glance_subtitle)) { vm.openSettingsRoute(SettingsRoute.GLANCE) }
     if (vm.multiOnHome()) {
         HubRow(stringResource(R.string.settings_route_multi), stringResource(R.string.settings_hub_multi_subtitle)) {
@@ -296,17 +446,346 @@ private fun SettingsHub(vm: LauncherViewModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemesPage(vm: LauncherViewModel) {
+    HubRow(stringResource(R.string.theme_presets_title), stringResource(R.string.theme_menu_themes_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_PRESETS)
+    }
+    HubRow(stringResource(R.string.mad_look_title), stringResource(R.string.theme_menu_style_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_STYLE)
+    }
+    HubRow(stringResource(R.string.theme_menu_action_box), stringResource(R.string.theme_menu_action_box_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_ACTION_BOX)
+    }
+    HubRow(stringResource(R.string.settings_route_icons), stringResource(R.string.settings_hub_icons_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.ICONS)
+    }
+    HubRow(stringResource(R.string.theme_menu_colors), stringResource(R.string.theme_menu_colors_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_COLORS)
+    }
+    HubRow(stringResource(R.string.theme_menu_transparency), stringResource(R.string.theme_menu_transparency_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_TRANSPARENCY)
+    }
+    HubRow(stringResource(R.string.theme_menu_motion), stringResource(R.string.theme_menu_motion_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_MOTION)
+    }
+    HubRow(stringResource(R.string.theme_menu_home), stringResource(R.string.theme_menu_home_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_HOME)
+    }
+    HubRow(stringResource(R.string.settings_app_drawer), stringResource(R.string.theme_menu_drawer_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_DRAWER)
+    }
+    HubRow(stringResource(R.string.settings_route_fonts), stringResource(R.string.settings_hub_fonts_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.FONTS)
+    }
+}
+
+@Composable
+private fun ThemeActionBoxPage(vm: LauncherViewModel) {
+    val s = vm.appearanceDraft
+    val theme = LocalMadTheme.current
+    Text(
+        stringResource(R.string.theme_action_box_hint),
+        color = theme.colors.muted,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    ToggleRow(stringResource(R.string.action_box_theme_light), s.actionBoxLight) {
+        vm.patchAppearanceDraft { it.copy(actionBoxLight = !it.actionBoxLight) }
+    }
+    MadLookChoices(
+        selected = s.actionBoxStyle(),
+        onSelect = { look ->
+            vm.patchAppearanceDraft { it.copy(actionBoxLook = look, actionBoxLookChosen = true) }
+        },
+        fg = theme.colors.fg,
+        muted = theme.colors.muted,
+        card = theme.colors.secondary,
+        line = theme.colors.border,
+        blue = theme.colors.primary,
+        onBlue = theme.colors.bg,
+    )
+}
+
+@Composable
+private fun ThemePresetsPage(vm: LauncherViewModel) {
+    val s = vm.appearanceDraft
+    val theme = LocalMadTheme.current
+    val yours = s.appliedThemeId == AppearanceSettings.USER_THEME_ID
+    Text(
+        stringResource(R.string.theme_presets_hint),
+        color = theme.colors.muted,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(lookCorner())
+            .background(if (yours) theme.colors.primary.copy(alpha = 0.22f) else theme.colors.secondary)
+            .border(
+                width = if (yours) 2.dp else 1.dp,
+                color = if (yours) theme.colors.primary else theme.colors.border,
+                shape = lookCorner(),
+            )
+            .clickable { vm.restoreUserTheme() }
+            .padding(14.dp),
+    ) {
+        Text(
+            stringResource(R.string.theme_yours),
+            color = theme.colors.fg,
+            fontWeight = FontWeight.Bold,
+            fontSize = 16.sp,
+        )
+        Text(
+            stringResource(if (s.userThemeJson.isBlank()) R.string.theme_yours_empty else R.string.theme_yours_sub),
+            color = theme.colors.muted,
+            fontSize = 12.sp,
+        )
+    }
+    Text(
+        stringResource(R.string.theme_yours_save),
+        color = theme.colors.fg,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .clip(lookCorner())
+            .background(theme.colors.secondary)
+            .clickable { vm.saveUserTheme() }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    )
+    val picked = runCatching { MadLookId.valueOf(s.appliedThemeId) }.getOrNull()
+    MadLookChoices(
+        selected = picked,
+        onSelect = { vm.applyFullTheme(it) },
+        fg = theme.colors.fg,
+        muted = theme.colors.muted,
+        card = theme.colors.secondary,
+        line = theme.colors.border,
+        blue = theme.colors.blue,
+        onBlue = theme.colors.bg,
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeStylePage(vm: LauncherViewModel) {
+    val s = vm.appearanceDraft
+    val theme = LocalMadTheme.current
+    Text(
+        stringResource(R.string.mad_look_hint),
+        color = theme.colors.muted,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    MadLookChoices(
+        selected = if (s.madLookChosen) s.madLook else null,
+        onSelect = { vm.applyMadLook(it) },
+        fg = theme.colors.fg,
+        muted = theme.colors.muted,
+        card = theme.colors.secondary,
+        line = theme.colors.border,
+        blue = theme.colors.blue,
+        onBlue = theme.colors.bg,
+    )
+    val chrome = s.lookChrome(theme.colors)
+    SectionLabel(stringResource(R.string.theme_mix_menu))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            MenuShapeId.SQUARE to "8-bit",
+            MenuShapeId.STEPPED to "16-bit",
+            MenuShapeId.CHAMFER to "32-bit",
+            MenuShapeId.ROUND to "64-bit",
+            MenuShapeId.SQUIRCLE to "Paper",
+            MenuShapeId.SHARP to "Signal",
+        ).forEach { (id, label) ->
+            val on = s.activeMenuShape() == id
+            val shape = s.copy(menuShape = id, madLookChosen = true).menuOutline(18.dp)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(lookCorner())
+                    .background(if (on) theme.colors.primary.copy(alpha = 0.28f) else theme.colors.secondary)
+                    .clickable { vm.patchAppearanceDraft { it.copy(menuShape = id) } }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 54.dp, height = 28.dp)
+                        .clip(shape)
+                        .background(theme.colors.card)
+                        .border(1.5.dp, if (on) theme.colors.primary else theme.colors.fg, shape),
+                )
+                Text(label, color = theme.colors.fg, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+    SurfaceShapeRow(stringResource(R.string.theme_style_widgets), s, s.widgetShape) { id ->
+        vm.patchAppearanceDraft { it.copy(widgetShape = id) }
+    }
+    SectionLabel(stringResource(R.string.theme_mix_heading))
+    Text(
+        stringResource(R.string.theme_mix_hint),
+        color = theme.colors.muted,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    )
+    RangeSlider(stringResource(R.string.theme_mix_window_corners), if (s.lookRadius >= 0f) s.lookRadius else chrome.radius.value, 0f, 36f, onFinished = { vm.commitAppearanceDraft() }) { v ->
+        vm.patchAppearanceDraft(live = true) { it.copy(lookRadius = v) }
+    }
+    RangeSlider(stringResource(R.string.theme_mix_row_corners), if (s.lookRowRadius >= 0f) s.lookRowRadius else chrome.rowRadius.value, 0f, 28f, onFinished = { vm.commitAppearanceDraft() }) { v ->
+        vm.patchAppearanceDraft(live = true) { it.copy(lookRowRadius = v) }
+    }
+    RangeSlider(stringResource(R.string.theme_mix_fill), if (s.lookFill >= 0f) s.lookFill else chrome.fill.alpha, 0.15f, 1f, onFinished = { vm.commitAppearanceDraft() }) { v ->
+        vm.patchAppearanceDraft(live = true) { it.copy(lookFill = v) }
+    }
+    RangeSlider(stringResource(R.string.theme_mix_shadow), if (s.lookShadow >= 0f) s.lookShadow else chrome.shadow.value, 0f, 24f, onFinished = { vm.commitAppearanceDraft() }) { v ->
+        vm.patchAppearanceDraft(live = true) { it.copy(lookShadow = v) }
+    }
+    SectionLabel(stringResource(R.string.theme_mix_border))
+    val borders = LookBorderId.entries
+    SegmentedRow(
+        listOf("Style", "None", "Hairline", "Line", "Accent"),
+        borders.indexOf(s.lookBorder).coerceAtLeast(0),
+    ) { idx ->
+        vm.patchAppearanceDraft { it.copy(lookBorder = borders[idx]) }
+    }
+    SectionLabel(stringResource(R.string.settings_route_icons))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(
+            IconShapeId.ROUNDED_SQUARE,
+            IconShapeId.SQUIRCLE,
+            IconShapeId.CIRCLE,
+            IconShapeId.SQUARE,
+            IconShapeId.STEPPED,
+            IconShapeId.CHAMFER,
+            IconShapeId.HEXAGON,
+        ).forEach { shape ->
+            val on = s.iconShape == shape
+            Text(
+                shape.pickerLabel(),
+                color = if (on) theme.colors.bg else theme.colors.fg,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(chrome.rowRadius))
+                    .background(if (on) theme.colors.primary else theme.colors.secondary)
+                    .clickable { vm.setIconShape(shape) }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
+    }
+    Text(
+        stringResource(R.string.theme_mix_reset),
+        color = theme.colors.primary,
+        fontSize = 13.sp,
+        modifier = Modifier
+            .clickable {
+                vm.patchAppearanceDraft {
+                    it.copy(
+                        lookRadius = -1f,
+                        lookRowRadius = -1f,
+                        lookFill = -1f,
+                        lookShadow = -1f,
+                        lookBorder = LookBorderId.PRESET,
+                        menuShape = MenuShapeId.STYLE,
+                        widgetShape = MenuShapeId.STYLE,
+                        pageShape = MenuShapeId.STYLE,
+                        drawerShape = MenuShapeId.STYLE,
+                    )
+                }
+            }
+            .padding(top = 8.dp),
+    )
+}
+
+private fun Color.toStoredArgb(): Long = toArgb().toLong() and 0xFFFFFFFFL
+
+private data class LauncherInk(
+    val keys: List<String>,
+    val title: Int,
+    val subtitle: Int,
+    val swatch: (MadColors) -> Color,
+)
+
+private val launcherInks = listOf(
+    LauncherInk(listOf("bg"), R.string.color_bg, R.string.color_bg_sub) { it.bg },
+    LauncherInk(listOf("fg"), R.string.color_text, R.string.color_text_sub) { it.fg },
+    LauncherInk(listOf("primary", "accent"), R.string.color_buttons, R.string.color_buttons_sub) { it.primary },
+    LauncherInk(listOf("card"), R.string.color_cards, R.string.color_cards_sub) { it.card },
+    LauncherInk(listOf("muted"), R.string.color_muted, R.string.color_muted_sub) { it.muted },
+    LauncherInk(listOf("border"), R.string.color_lines, R.string.color_lines_sub) { it.border },
+    LauncherInk(listOf("secondary"), R.string.color_surfaces, R.string.color_surfaces_sub) { it.secondary },
+    LauncherInk(listOf("blue"), R.string.color_blue, R.string.color_blue_sub) { it.blue },
+    LauncherInk(listOf("green"), R.string.color_green, R.string.color_green_sub) { it.green },
+    LauncherInk(listOf("yellow"), R.string.color_yellow, R.string.color_yellow_sub) { it.yellow },
+    LauncherInk(listOf("orange"), R.string.color_orange, R.string.color_orange_sub) { it.orange },
+    LauncherInk(listOf("red"), R.string.color_red, R.string.color_red_sub) { it.red },
+    LauncherInk(listOf("purple"), R.string.color_purple, R.string.color_purple_sub) { it.purple },
+)
+
+@Composable
+private fun LauncherColorRows(vm: LauncherViewModel, source: MadColors) {
+    val glance = vm.glanceSettings
+    SectionLabel(stringResource(R.string.color_section_launcher))
+    launcherInks.forEach { ink ->
+        AccentColorPicker(
+            selectedArgb = ink.swatch(source).toStoredArgb(),
+            onPick = { argb ->
+                vm.patchAppearanceDraft(live = true) { settings ->
+                    settings.copy(launcherColors = settings.launcherColors + ink.keys.associateWith { argb })
+                }
+            },
+            onPickFinished = { vm.commitAppearanceDraft() },
+            title = stringResource(ink.title),
+            subtitle = stringResource(ink.subtitle),
+        )
+    }
+    val weather = glance.colors[GlanceElements.WEATHER]?.let { Color(it.toInt()) } ?: source.primary
+    AccentColorPicker(
+        selectedArgb = weather.toStoredArgb(),
+        onPick = { argb -> vm.patchGlance { it.copy(colors = it.colors + (GlanceElements.WEATHER to argb)) } },
+        title = stringResource(R.string.glance_element_weather),
+        subtitle = stringResource(R.string.glance_color_weather),
+    )
+}
+
+/** System or Wallpaper still owns every row. An edit, or a color that is not from that source, is yours. */
+private fun AppearanceSettings.colorsFollow(source: MadColors, glance: GlanceSettings): Boolean {
+    if (colorsAreYours) return false
+    if (actionBoxPillArgb != source.primary.toStoredArgb()) return false
+    if (actionBoxPillBorderArgb != source.primary.toStoredArgb()) return false
+    if (actionBoxTextArgb != source.fg.toStoredArgb()) return false
+    if (launcherColors.isNotEmpty()) return false
+    if (glance.colors.isNotEmpty()) return false
+    if (glance.background && glance.backgroundArgb != source.card.toStoredArgb()) return false
+    return true
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ThemeColorsPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     val theme = LocalMadTheme.current
     SectionLabel(stringResource(R.string.settings_section_palette))
+    val context = LocalContext.current
+    val night = (context.resources.configuration.uiMode and
+        android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+        android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val base = sourceColors(context, night, s.palette, vm.wallpaperPalette)
+    val followsSource = s.colorsFollow(base, vm.glanceSettings)
+    val selectedSource = when {
+        !followsSource -> ColorSource.YOURS
+        s.palette == PaletteId.WALLPAPER -> ColorSource.WALLPAPER
+        s.palette == PaletteId.MONO -> ColorSource.BW
+        else -> ColorSource.SYSTEM
+    }
     val palettes = listOf(
-        PaletteId.MATERIAL to stringResource(R.string.settings_palette_system),
-        PaletteId.NORD to stringResource(R.string.settings_palette_nord),
-        PaletteId.WALLPAPER to stringResource(R.string.settings_palette_wallpaper),
-        PaletteId.STEAMPUNK to stringResource(R.string.settings_palette_steampunk),
+        ColorSource.SYSTEM to stringResource(R.string.settings_palette_system),
+        ColorSource.WALLPAPER to stringResource(R.string.settings_palette_wallpaper),
+        ColorSource.BW to stringResource(R.string.settings_palette_bw),
+        ColorSource.YOURS to stringResource(R.string.settings_palette_yours),
     )
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -314,26 +793,15 @@ private fun ThemesPage(vm: LauncherViewModel) {
         modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
     ) {
         palettes.forEach { (id, label) ->
-            val selected = s.palette == id
+            val selected = selectedSource == id
             Text(
                 label,
                 color = if (selected) theme.colors.fg else theme.colors.muted,
                 fontSize = 12.sp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(if (selected) theme.colors.primary.copy(alpha = 0.35f) else theme.colors.secondary)
-                    .clickable {
-                        vm.patchAppearanceDraft {
-                            it.copy(
-                                palette = id,
-                                accentArgb = when (id) {
-                                    PaletteId.STEAMPUNK -> 0xFFC4A35A
-                                    PaletteId.NORD -> 0xFF81A1C1
-                                    else -> it.accentArgb
-                                },
-                            )
-                        }
-                    }
+                    .clickable { vm.applyColorSource(id) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
         }
@@ -347,31 +815,116 @@ private fun ThemesPage(vm: LauncherViewModel) {
     if (s.palette == PaletteId.WALLPAPER && vm.wallpaperPalette == null) {
         Text(stringResource(R.string.settings_no_wallpaper_colors), color = LocalMadTheme.current.colors.muted, fontSize = 11.sp)
     }
-    ToggleRow(
-        stringResource(R.string.settings_landscape_rotate),
-        s.landscapeRotateContents,
-    ) {
-        vm.patchAppearanceDraft { it.copy(landscapeRotateContents = !it.landscapeRotateContents) }
-    }
-    Text(
-        stringResource(R.string.settings_landscape_rotate_hint),
-        color = LocalMadTheme.current.colors.muted,
-        fontSize = 11.sp,
-        modifier = Modifier.padding(bottom = 8.dp),
+    LauncherColorRows(vm, base.applyLauncherColors(s.launcherColors))
+    SectionLabel(stringResource(R.string.action_box_pill_colors))
+    AccentColorPicker(
+        selectedArgb = s.actionBoxPillArgb,
+        onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillArgb = argb) } },
+        onPickFinished = { vm.commitAppearanceDraft() },
+        title = stringResource(R.string.action_box_pill_color),
+        subtitle = stringResource(R.string.action_box_pill_color_sub),
     )
-    SectionLabel(stringResource(R.string.settings_section_transparency))
-    AlphaSlider(stringResource(R.string.settings_alpha_windows), s.windowAlpha) { v -> vm.patchAppearanceDraft { it.copy(windowAlpha = v) } }
-    AlphaSlider(stringResource(R.string.settings_alpha_app_drawer), s.drawerAlpha) { v -> vm.patchAppearanceDraft { it.copy(drawerAlpha = v) } }
-    AlphaSlider(stringResource(R.string.settings_alpha_dock), s.dockAlpha) { v -> vm.patchAppearanceDraft { it.copy(dockAlpha = v) } }
-    AlphaSlider(stringResource(R.string.settings_alpha_widgets), s.widgetAlpha) { v -> vm.patchAppearanceDraft { it.copy(widgetAlpha = v) } }
-    AlphaSlider(stringResource(R.string.settings_alpha_news), s.newsAlpha) { v -> vm.patchAppearanceDraft { it.copy(newsAlpha = v) } }
-    SectionLabel(stringResource(R.string.settings_section_page_switching))
-    val effects = PageEffectId.entries
-    SegmentedRow(effects.map { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }, effects.indexOf(s.pageEffect).coerceAtLeast(0)) { idx ->
-        vm.setPageEffect(effects[idx])
+    AccentColorPicker(
+        selectedArgb = s.actionBoxPillBorderArgb,
+        onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillBorderArgb = argb) } },
+        onPickFinished = { vm.commitAppearanceDraft() },
+        title = stringResource(R.string.action_box_pill_border),
+        subtitle = stringResource(R.string.action_box_pill_border_sub),
+    )
+    AccentColorPicker(
+        selectedArgb = s.actionBoxTextArgb,
+        onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxTextArgb = argb) } },
+        onPickFinished = { vm.commitAppearanceDraft() },
+        title = stringResource(R.string.action_box_text_color),
+        subtitle = stringResource(R.string.action_box_text_color_sub),
+    )
+    val glance = vm.glanceSettings
+    val ink = theme.colors
+    SectionLabel(stringResource(R.string.settings_route_glance))
+    glance.order.forEach { id ->
+        val fallback = glanceElementFallback(id, ink.fg, ink.primary, ink.muted)
+        AccentColorPicker(
+            selectedArgb = glance.colors[id] ?: fallback.toStoredArgb(),
+            onPick = { argb -> vm.patchGlance { it.copy(colors = it.colors + (id to argb)) } },
+            title = glanceElementColorTitle(id),
+            subtitle = glanceElementColorCaption(id),
+        )
     }
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(stringResource(R.string.glance_background), color = ink.fg, fontSize = 15.sp)
+            Text(stringResource(R.string.glance_background_sub), color = ink.muted, fontSize = 12.sp)
+        }
+        MadSwitch(
+            checked = glance.background,
+            onCheckedChange = { on -> vm.patchGlance { it.copy(background = on) } },
+        )
+    }
+    if (glance.background) {
+        AccentColorPicker(
+            selectedArgb = glance.backgroundArgb,
+            onPick = { argb -> vm.patchGlance { it.copy(backgroundArgb = argb) } },
+            title = stringResource(R.string.glance_background),
+            subtitle = stringResource(R.string.glance_background_sub),
+        )
+    }
+    val multiItems = vm.homePages.flatMap { it.items }.filter { it.widget == "multi" }
+    multiItems.forEach { item ->
+        val board = vm.multiBoardFor(item.id)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.glance_page_glance), color = ink.fg, fontSize = 15.sp)
+                Text(stringResource(R.string.glance_background_sub), color = ink.muted, fontSize = 12.sp)
+            }
+            MadSwitch(
+                checked = board.background,
+                onCheckedChange = { on -> vm.patchMulti(item.id) { it.copy(background = on) } },
+            )
+        }
+        if (board.background) {
+            AccentColorPicker(
+                selectedArgb = board.backgroundArgb,
+                onPick = { argb -> vm.patchMulti(item.id) { it.copy(backgroundArgb = argb) } },
+                title = stringResource(R.string.glance_background),
+                subtitle = stringResource(R.string.glance_background_sub),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemeTransparencyPage(vm: LauncherViewModel) {
+    val s = vm.appearanceDraft
+    SectionLabel(stringResource(R.string.settings_section_transparency))
+    ToggleRow(stringResource(R.string.theme_blur_search), s.blurEnabled) {
+        vm.patchAppearanceDraft { it.copy(blurEnabled = !it.blurEnabled) }
+    }
+    AlphaSlider(stringResource(R.string.settings_alpha_windows), s.windowAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(windowAlpha = v) } }
+    AlphaSlider(stringResource(R.string.settings_alpha_app_drawer), s.drawerAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(drawerAlpha = v) } }
+    AlphaSlider(stringResource(R.string.settings_alpha_dock), s.dockAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(dockAlpha = v) } }
+    AlphaSlider(stringResource(R.string.settings_alpha_widgets), s.widgetAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(widgetAlpha = v) } }
+    AlphaSlider(stringResource(R.string.settings_alpha_news), s.newsAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(newsAlpha = v) } }
+}
+
+@Composable
+private fun ThemeMotionPage(vm: LauncherViewModel) {
+    val s = vm.appearanceDraft
+    SectionLabel(stringResource(R.string.settings_section_page_switching))
+    LabeledOptionGrid(
+        options = listOf(
+            PageEffectId.SLIDE to "Slide",
+            PageEffectId.FADE to "Fade",
+            PageEffectId.STACK to "Stack",
+            PageEffectId.CUBE to "Cube",
+            PageEffectId.DEPTH to "Depth",
+            PageEffectId.BOOK to "Book",
+            PageEffectId.FALL to "Fall",
+        ),
+        selected = s.pageEffect,
+        onPick = vm::setPageEffect,
+    )
     Text(
-        "Swipe home pages to preview. Slide = stock swipe; Fade = crossfade; Stack = card deck; Cube = 3D rotate; Depth = zoom back; Book = page flip.",
+        "Swipe home pages to preview. Slide = stock swipe; Fade = crossfade; Stack = card deck; Cube = 3D rotate; Depth = zoom back; Book = a page that peels and falls; Fall = the page drops away.",
         color = LocalMadTheme.current.colors.muted,
         fontSize = 11.sp,
         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
@@ -385,6 +938,30 @@ private fun ThemesPage(vm: LauncherViewModel) {
         color = LocalMadTheme.current.colors.muted,
         fontSize = 11.sp,
         modifier = Modifier.padding(bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun ThemeHomePage(vm: LauncherViewModel) {
+    val s = vm.appearanceDraft
+    val theme = LocalMadTheme.current
+    SectionLabel(stringResource(R.string.home_style_title))
+    Text(
+        stringResource(R.string.home_style_settings_hint),
+        color = theme.colors.muted,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(bottom = 4.dp),
+    )
+    HomeStyleChoices(
+        selected = if (s.homeStyleChosen) s.homeStyle else null,
+        onSelect = { vm.applyHomeStyle(it) },
+        fg = theme.colors.fg,
+        muted = theme.colors.muted,
+        card = theme.colors.secondary,
+        line = theme.colors.border,
+        blue = theme.colors.blue,
+        onBlue = theme.colors.bg,
     )
     SectionLabel(stringResource(R.string.settings_section_page_grid))
     val gridSizes = HomeLayout.PAGE_GRID_SIZES
@@ -401,16 +978,75 @@ private fun ThemesPage(vm: LauncherViewModel) {
         modifier = Modifier
             .fillMaxWidth()
             .height(80.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(lookCorner())
             .background(theme.colors.secondary.copy(alpha = s.widgetAlpha))
             .padding(12.dp),
     ) {
         Text(vm.clock.ifBlank { "12:00" }, color = theme.colors.fg, fontSize = 28.sp, fontWeight = FontWeight.Bold)
         Text(vm.date, color = theme.colors.primary, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomStart))
     }
+    ToggleRow(
+        stringResource(R.string.settings_landscape_rotate),
+        s.landscapeRotateContents,
+    ) {
+        vm.patchAppearanceDraft { it.copy(landscapeRotateContents = !it.landscapeRotateContents) }
+    }
+    Text(
+        stringResource(R.string.settings_landscape_rotate_hint),
+        color = LocalMadTheme.current.colors.muted,
+        fontSize = 11.sp,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
 }
 
-private fun IconShapeId.pickerLabel(): String = name.lowercase().replace('_', ' ')
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SurfaceShapeRow(
+    label: String,
+    settings: com.madlauncher.data.AppearanceSettings,
+    selected: MenuShapeId,
+    onPick: (MenuShapeId) -> Unit,
+) {
+    val theme = LocalMadTheme.current
+    val shown = if (selected == MenuShapeId.STYLE) settings.activeMenuShape() else selected
+    Text(label, color = theme.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(
+            MenuShapeId.SQUARE to "8-bit",
+            MenuShapeId.STEPPED to "16-bit",
+            MenuShapeId.CHAMFER to "32-bit",
+            MenuShapeId.ROUND to "64-bit",
+            MenuShapeId.SQUIRCLE to "Paper",
+            MenuShapeId.SHARP to "Signal",
+        ).forEach { (id, name) ->
+            val on = shown == id
+            val shape = settings.copy(menuShape = id, madLookChosen = true).menuOutline(18.dp)
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(lookCorner())
+                    .background(if (on) theme.colors.primary.copy(alpha = 0.28f) else theme.colors.secondary)
+                    .clickable { onPick(if (on && selected != MenuShapeId.STYLE) MenuShapeId.STYLE else id) }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 54.dp, height = 28.dp)
+                        .clip(shape)
+                        .background(theme.colors.card)
+                        .border(1.5.dp, if (on) theme.colors.primary else theme.colors.fg, shape),
+                )
+                Text(name, color = theme.colors.fg, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+private fun IconShapeId.pickerLabel(): String = when (this) {
+    IconShapeId.STEPPED -> "16-bit"
+    IconShapeId.CHAMFER -> "32-bit"
+    else -> name.lowercase().replace('_', ' ')
+}
 
 @Composable
 private fun IconsPage(vm: LauncherViewModel) {
@@ -428,8 +1064,8 @@ private fun IconsPage(vm: LauncherViewModel) {
         Text(stringResource(R.string.settings_icons_preview), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         IconsLivePreview(vm, previewDp.dp)
         Text(stringResource(R.string.settings_icons_preview_hint), color = c.muted, fontSize = 12.sp)
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        SliderScrollColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(stringResource(R.string.settings_section_shape), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -438,6 +1074,8 @@ private fun IconsPage(vm: LauncherViewModel) {
                     IconShapeId.ADAPTIVE,
                     IconShapeId.ROUNDED_SQUARE,
                     IconShapeId.SQUARE,
+                    IconShapeId.STEPPED,
+                    IconShapeId.CHAMFER,
                     IconShapeId.SQUIRCLE,
                     IconShapeId.CIRCLE,
                     IconShapeId.TEARDROP,
@@ -447,13 +1085,25 @@ private fun IconsPage(vm: LauncherViewModel) {
                 selected = s.iconShape,
                 onPick = vm::setIconShape,
             )
+            Text(stringResource(R.string.settings_section_icon_finish), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            LabeledOptionGrid(
+                options = listOf(
+                    IconFinishId.PLAIN to stringResource(R.string.settings_icon_finish_plain),
+                    IconFinishId.SHINE to stringResource(R.string.settings_icon_finish_shine),
+                    IconFinishId.RIVET to stringResource(R.string.settings_icon_finish_rivet),
+                    IconFinishId.EINK to stringResource(R.string.settings_icon_finish_eink),
+                ),
+                selected = s.iconFinish,
+                onPick = vm::setIconFinish,
+            )
             Text(stringResource(R.string.settings_section_icon_style), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             Text(stringResource(R.string.settings_icon_style_hint), color = c.muted, fontSize = 12.sp)
             IconStyleSection(vm)
             Text(stringResource(R.string.settings_icon_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Slider(
+            MadSlider(
                 value = s.homeIconSizeDp,
-                onValueChange = { v -> vm.applyHomeIconSize(v) },
+                onValueChange = { v -> vm.applyHomeIconSize(v, live = true) },
+                onValueChangeFinished = { vm.applyHomeIconSize(vm.appearanceDraft.homeIconSizeDp) },
                 valueRange = 40f..88f,
             )
             Text(stringResource(R.string.settings_icon_size_hint), color = c.muted, fontSize = 11.sp)
@@ -462,15 +1112,16 @@ private fun IconsPage(vm: LauncherViewModel) {
             }
             Text(stringResource(R.string.settings_sync_dock_icons_hint), color = c.muted, fontSize = 11.sp)
             Text(stringResource(R.string.settings_icon_label_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Slider(
+            MadSlider(
                 value = s.iconLabelSizeSp.coerceIn(9f, 16f),
-                onValueChange = { v -> vm.applyIconLabelSize(v) },
+                onValueChange = { v -> vm.applyIconLabelSize(v, live = true) },
+                onValueChangeFinished = { vm.applyIconLabelSize(vm.appearanceDraft.iconLabelSizeSp) },
                 valueRange = 9f..16f,
             )
             Text(stringResource(R.string.settings_icon_label_hint), color = c.muted, fontSize = 11.sp)
             Text(stringResource(R.string.settings_section_icon_bg), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            AlphaSlider(stringResource(R.string.settings_alpha_icon_bg), s.iconBgAlpha) { v ->
-                vm.patchAppearanceDraft { it.copy(iconBgAlpha = v) }
+            AlphaSlider(stringResource(R.string.settings_alpha_icon_bg), s.iconBgAlpha, onFinished = { vm.commitAppearanceDraft() }) { v ->
+                vm.patchAppearanceDraft(live = true) { it.copy(iconBgAlpha = v) }
             }
             Text(stringResource(R.string.settings_icon_bg_hint), color = c.muted, fontSize = 11.sp)
             Text(stringResource(R.string.settings_folders), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -486,12 +1137,17 @@ private fun IconsPage(vm: LauncherViewModel) {
             Text(stringResource(R.string.settings_section_badges), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             LabeledOptionGrid(
                 options = listOf(
+                    IconBadgeStyle.OFF to stringResource(R.string.settings_badge_off),
                     IconBadgeStyle.DOT to stringResource(R.string.settings_badge_dot),
                     IconBadgeStyle.NUMBER to stringResource(R.string.settings_badge_number),
                 ),
                 selected = s.iconBadgeStyle,
                 onPick = { style -> vm.patchAppearanceDraft { it.copy(iconBadgeStyle = style) } },
             )
+            ToggleRow(stringResource(R.string.action_box_show_marks), s.showSearchMarks) {
+                vm.patchAppearanceDraft { it.copy(showSearchMarks = !it.showSearchMarks) }
+            }
+            Text(stringResource(R.string.action_box_show_marks_sub), color = c.muted, fontSize = 11.sp)
             Text(stringResource(R.string.settings_section_icon_pack), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
             HubRow(
                 stringResource(R.string.settings_icon_default),
@@ -535,7 +1191,7 @@ private fun IconStyleSection(vm: LauncherViewModel) {
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(lookCorner())
                     .clickable { vm.setIconStyle(style.id) }
                     .padding(horizontal = 12.dp, vertical = 14.dp),
             ) {
@@ -551,7 +1207,7 @@ private fun IconStyleSection(vm: LauncherViewModel) {
                 color = LocalMadTheme.current.colors.muted,
                 fontSize = 13.sp,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .clickable { vm.removeIconStyle(style.id) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
@@ -578,7 +1234,7 @@ private fun IconsLivePreview(vm: LauncherViewModel, size: androidx.compose.ui.un
         modifier = Modifier
             .fillMaxWidth()
             .height(96.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(lookCorner())
             .background(c.secondary.copy(alpha = 0.55f))
             .padding(horizontal = 16.dp),
     ) {
@@ -622,10 +1278,10 @@ private fun <T> LabeledOptionGrid(
                     Text(
                         label,
                         color = if (on) c.fg else c.muted,
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(lookCorner())
                             .background(if (on) c.primary.copy(alpha = 0.35f) else c.secondary)
                             .clickable { onPick(value) }
                             .padding(horizontal = 10.dp, vertical = 8.dp),
@@ -641,6 +1297,25 @@ private fun <T> LabeledOptionGrid(
 @Composable
 private fun GesturesPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
+    ToggleRow(stringResource(R.string.gesture_lock_layout), s.lockHomeLayout) {
+        vm.patchAppearanceDraft { it.copy(lockHomeLayout = !it.lockHomeLayout) }
+    }
+    if (s.showAdvanced) {
+        Text(stringResource(R.string.gesture_long_press), color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        MadSlider(
+            value = (if (s.iconLongPressMs <= 0) 400 else s.iconLongPressMs).toFloat(),
+            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(iconLongPressMs = v.toInt()) } },
+            onValueChangeFinished = { vm.commitAppearanceDraft() },
+            valueRange = 250f..800f,
+        )
+        Text(stringResource(R.string.gesture_drag_distance), color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        MadSlider(
+            value = s.iconDragSlopDp.coerceIn(12f, 48f),
+            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(iconDragSlopDp = v) } },
+            onValueChangeFinished = { vm.commitAppearanceDraft() },
+            valueRange = 12f..48f,
+        )
+    }
     ToggleRow(
         stringResource(R.string.gesture_landscape_enabled),
         s.landscapeGesturesEnabled,
@@ -654,7 +1329,7 @@ private fun GesturesPage(vm: LauncherViewModel) {
         modifier = Modifier.padding(bottom = 8.dp),
     )
     val experimental = vm.useMadShadeWindows
-    GestureId.entries.forEach { gesture ->
+    GestureId.entries.filter { it != GestureId.TAP_HOME }.forEach { gesture ->
         val current = s.gestures[gesture] ?: GestureActionId.NONE
         val shown = if (!experimental && current == GestureActionId.SYSTEM_APPS) {
             GestureActionId.NOTIFICATIONS
@@ -671,33 +1346,109 @@ private fun GesturesPage(vm: LauncherViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FontsPage(vm: LauncherViewModel, onPickFont: () -> Unit) {
-    val path = vm.appearanceDraft.fontPath
-    HubRow(stringResource(R.string.settings_font_system), if (path.isBlank()) stringResource(R.string.settings_font_system_on) else stringResource(R.string.settings_font_system_tap)) { vm.setCustomFont("") }
-    HubRow(stringResource(R.string.settings_font_choose), if (path.isBlank()) stringResource(R.string.settings_font_none) else path.substringAfterLast('/')) { onPickFont() }
+    val s = vm.appearanceDraft
+    val path = s.fontPath
+    val theme = LocalMadTheme.current
+    Text(
+        stringResource(R.string.theme_font_hint),
+        color = theme.colors.muted,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+    )
+    SectionLabel(stringResource(R.string.settings_font_label))
+    val choices = listOf(
+        MadFontId.SYSTEM to stringResource(R.string.settings_font_system),
+        MadFontId.PAPER to stringResource(R.string.mad_look_paper_title),
+        MadFontId.GLASS to stringResource(R.string.mad_look_glass_title),
+        MadFontId.SIGNAL to stringResource(R.string.mad_look_signal_title),
+        MadFontId.INK to stringResource(R.string.mad_look_ink_title),
+        MadFontId.SHELF to stringResource(R.string.mad_look_shelf_title),
+        MadFontId.BLOOM to stringResource(R.string.mad_look_bloom_title),
+        MadFontId.BIT_8 to stringResource(R.string.mad_look_bit8_title),
+        MadFontId.BIT_16 to stringResource(R.string.mad_look_bit16_title),
+        MadFontId.BIT_32 to stringResource(R.string.mad_look_bit32_title),
+        MadFontId.BIT_64 to stringResource(R.string.mad_look_bit64_title),
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        choices.forEach { (id, label) ->
+            val on = s.fontChoice == id
+            Text(
+                label,
+                color = if (on) theme.colors.bg else theme.colors.fg,
+                fontSize = 13.sp,
+                fontFamily = s.copy(fontChoice = id).lookTypeface(),
+                modifier = Modifier
+                    .clip(lookCorner())
+                    .background(if (on) theme.colors.primary else theme.colors.secondary)
+                    .clickable { vm.patchAppearanceDraft { it.copy(fontChoice = id) } }
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
+    }
+    HubRow(
+        stringResource(R.string.settings_font_choose),
+        if (path.isBlank()) stringResource(R.string.settings_font_none) else path.substringAfterLast('/'),
+    ) {
+        if (path.isNotBlank() && s.fontChoice != MadFontId.FILE) {
+            vm.patchAppearanceDraft { it.copy(fontChoice = MadFontId.FILE) }
+        } else {
+            onPickFont()
+        }
+    }
+}
+
+@Composable
+private fun ThemeDrawerPage(vm: LauncherViewModel) {
+    val s = vm.appearanceDraft
+    SurfaceShapeRow(stringResource(R.string.theme_style_drawer), s, s.drawerShape) { id ->
+        vm.patchAppearanceDraft { it.copy(drawerShape = id) }
+    }
+    SectionLabel(stringResource(R.string.theme_drawer_layout))
+    val layouts = DrawerLayoutId.entries
+    SegmentedRow(
+        listOf(
+            stringResource(R.string.settings_drawer_list),
+            "4",
+            "5",
+            "6",
+        ),
+        layouts.indexOf(s.drawerLayout).coerceAtLeast(0),
+    ) { idx ->
+        vm.patchAppearanceDraft { it.copy(drawerLayout = layouts[idx]) }
+    }
+    SectionLabel(stringResource(R.string.theme_drawer_sort))
+    val sorts = DrawerSortId.entries
+    SegmentedRow(
+        listOf("A–Z", "Z–A", stringResource(R.string.theme_drawer_most_used)),
+        sorts.indexOf(s.drawerSort).coerceAtLeast(0),
+    ) { idx ->
+        vm.setDrawerSort(sorts[idx])
+    }
+    AlphaSlider(stringResource(R.string.settings_alpha_app_drawer), s.drawerAlpha, onFinished = { vm.commitAppearanceDraft() }) { v ->
+        vm.patchAppearanceDraft(live = true) { it.copy(drawerAlpha = v) }
+    }
 }
 
 @Composable
 private fun NavShortcutsPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     val c = LocalMadTheme.current.colors
-    SectionLabel(stringResource(R.string.settings_section_mode))
-    SegmentedRow(listOf("Classic", "Nav bar"), if (s.navShortcutMode == NavShortcutMode.CLASSIC) 0 else 1) { idx ->
-        vm.patchAppearanceDraft {
-            it.copy(navShortcutMode = if (idx == 0) NavShortcutMode.CLASSIC else NavShortcutMode.NAV_BAR)
-        }
+    ToggleRow(stringResource(R.string.settings_experimental_nav_shortcuts), vm.useNavShortcuts) {
+        vm.setExperimentalNavShortcuts(!vm.useNavShortcuts)
     }
-    Text(
-        if (s.navShortcutMode == NavShortcutMode.CLASSIC)
-            stringResource(R.string.settings_nav_classic_hint)
-        else
-            stringResource(R.string.settings_nav_bar_hint),
-        color = c.muted,
-        fontSize = 12.sp,
-        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
-    )
-    if (s.navShortcutMode == NavShortcutMode.NAV_BAR) {
+    if (!com.madlauncher.platform.MadOsRuntime.isMadOs(LocalContext.current)) {
+        Text(
+            stringResource(R.string.settings_nav_a11y_remark),
+            color = c.muted,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(top = 2.dp, bottom = 8.dp),
+        )
+    }
+    if (vm.useNavShortcuts) {
         MadShadeWindows.navKinds(vm.useMadShadeWindows).forEach { kind ->
             val placement = NavShortcutPlacements.placementOf(s.navShortcutSlots, kind)
             val enabled = placement.isActive
@@ -708,12 +1459,53 @@ private fun NavShortcutsPage(vm: LauncherViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    navKindLabel(kind, vm.useMadShadeWindows),
-                    color = c.fg,
-                    fontSize = 14.sp,
-                    modifier = Modifier.weight(1f),
-                )
+                Column(Modifier.weight(1f)) {
+                    val slot = s.navShortcutSlots.firstOrNull { it.kind == kind }
+                    Text(
+                        slot?.title?.takeIf { it.isNotBlank() } ?: navKindLabel(kind, false),
+                        color = c.fg,
+                        fontSize = 14.sp,
+                    )
+                    if (slot?.actionNeedsAccessibility() == true) {
+                        Text(
+                            stringResource(R.string.shortcut_power_needs_access),
+                            color = c.muted,
+                            fontSize = 11.sp,
+                        )
+                    }
+                    if (enabled) {
+                        Text(
+                            stringResource(R.string.settings_nav_change),
+                            color = c.primary,
+                            fontSize = 12.sp,
+                            modifier = Modifier.clickable { vm.editNavShortcut(kind) },
+                        )
+                    }
+                    val actions = listOf(
+                        com.madlauncher.data.GestureActionId.APP_DRAWER to stringResource(R.string.gesture_action_app_drawer),
+                        com.madlauncher.data.GestureActionId.SEARCH to stringResource(R.string.gesture_action_search),
+                        com.madlauncher.data.GestureActionId.NOTIFICATIONS to stringResource(R.string.gesture_action_notifications),
+                        com.madlauncher.data.GestureActionId.QUICK_SETTINGS to stringResource(R.string.gesture_action_quick_settings),
+                        com.madlauncher.data.GestureActionId.RECENTS to stringResource(R.string.gesture_action_recents),
+                        com.madlauncher.data.GestureActionId.CUSTOMIZE to stringResource(R.string.gesture_action_customize),
+                        com.madlauncher.data.GestureActionId.LOCK_SCREEN to stringResource(R.string.gesture_action_lock_screen),
+                    )
+                    val current = when (slot?.launchKey()) {
+                        "mad-shade:notifications", "mad-gesture:NOTIFICATIONS" -> com.madlauncher.data.GestureActionId.NOTIFICATIONS
+                        "mad-shade:quicksettings", "mad-gesture:QUICK_SETTINGS" -> com.madlauncher.data.GestureActionId.QUICK_SETTINGS
+                        else -> slot?.launchKey()?.removePrefix("mad-gesture:")?.let { name ->
+                            runCatching { com.madlauncher.data.GestureActionId.valueOf(name) }.getOrNull()
+                        }
+                    }
+                    LabeledOptionGrid(
+                        options = actions,
+                        selected = current ?: com.madlauncher.data.GestureActionId.NONE,
+                        onPick = { action ->
+                            val title = actions.first { it.first == action }.second
+                            vm.assignNavAction(kind, title, "mad-gesture:${action.name}")
+                        },
+                    )
+                }
                 if (enabled) {
                     Text(
                         navPlacementLabel(placement),
@@ -745,7 +1537,7 @@ private fun NavShortcutsPage(vm: LauncherViewModel) {
                         )
                     }
                 }
-                Switch(
+                MadSwitch(
                     checked = enabled,
                     onCheckedChange = { on ->
                         vm.patchAppearanceDraft { settings ->
@@ -765,7 +1557,7 @@ private fun NavShortcutsPage(vm: LauncherViewModel) {
 }
 
 @Composable
-private fun ExperimentalPage(vm: LauncherViewModel) {
+private fun MadRecentsBlock(vm: LauncherViewModel) {
     val context = LocalContext.current
     val theme = LocalMadTheme.current
     var pending by remember { mutableStateOf<ExperimentalGrants.Feature?>(null) }
@@ -775,7 +1567,6 @@ private fun ExperimentalPage(vm: LauncherViewModel) {
         val feature = pending ?: return@LaunchedEffect
         if (ExperimentalGrants.missing(context, vm.grants, feature).isEmpty()) {
             when (feature) {
-                ExperimentalGrants.Feature.MAD_WINDOWS -> vm.setExperimentalMadWindows(true)
                 ExperimentalGrants.Feature.NAV_SHORTCUTS -> vm.setExperimentalNavShortcuts(true)
                 ExperimentalGrants.Feature.MAD_RECENTS -> vm.setExperimentalMadRecents(true)
             }
@@ -783,49 +1574,6 @@ private fun ExperimentalPage(vm: LauncherViewModel) {
         }
     }
 
-    Text(
-        stringResource(R.string.settings_experimental_intro),
-        color = theme.colors.muted,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-    )
-    ToggleRow(
-        stringResource(R.string.settings_experimental_mad_windows),
-        vm.useMadShadeWindows,
-    ) {
-        if (vm.useMadShadeWindows) {
-            vm.setExperimentalMadWindows(false)
-        } else {
-            val need = ExperimentalGrants.missing(context, vm.grants, ExperimentalGrants.Feature.MAD_WINDOWS)
-            if (need.isEmpty()) vm.setExperimentalMadWindows(true) else pending = ExperimentalGrants.Feature.MAD_WINDOWS
-        }
-    }
-    Text(
-        if (vm.useMadShadeWindows) {
-            stringResource(R.string.settings_experimental_mad_windows_on)
-        } else {
-            stringResource(R.string.settings_experimental_mad_windows_off)
-        },
-        color = theme.colors.muted,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-    )
-    ToggleRow(
-        stringResource(R.string.settings_experimental_widget_badges),
-        vm.useWidgetBadges,
-    ) {
-        vm.setExperimentalWidgetBadges(!vm.useWidgetBadges)
-    }
-    Text(
-        if (vm.useWidgetBadges) {
-            stringResource(R.string.settings_experimental_widget_badges_on)
-        } else {
-            stringResource(R.string.settings_experimental_widget_badges_off)
-        },
-        color = theme.colors.muted,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-    )
     ToggleRow(
         stringResource(R.string.settings_experimental_mad_recents),
         vm.useMadRecents,
@@ -847,45 +1595,6 @@ private fun ExperimentalPage(vm: LauncherViewModel) {
         fontSize = 11.sp,
         lineHeight = 15.sp,
     )
-    ToggleRow(
-        stringResource(R.string.settings_experimental_nav_shortcuts),
-        vm.useNavShortcuts,
-    ) {
-        if (vm.useNavShortcuts) {
-            vm.setExperimentalNavShortcuts(false)
-        } else {
-            val need = ExperimentalGrants.missing(context, vm.grants, ExperimentalGrants.Feature.NAV_SHORTCUTS)
-            if (need.isEmpty()) vm.setExperimentalNavShortcuts(true) else pending = ExperimentalGrants.Feature.NAV_SHORTCUTS
-        }
-    }
-    Text(
-        if (vm.useNavShortcuts) {
-            stringResource(R.string.settings_experimental_nav_shortcuts_on)
-        } else {
-            stringResource(R.string.settings_experimental_nav_shortcuts_off)
-        },
-        color = theme.colors.muted,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-    )
-    if (vm.useNavShortcuts) {
-        HubRow(
-            stringResource(R.string.settings_route_nav_shortcuts),
-            stringResource(R.string.settings_hub_nav_subtitle),
-        ) {
-            vm.openSettingsRoute(SettingsRoute.NAV_SHORTCUTS)
-        }
-    }
-    HubRow(
-        stringResource(R.string.settings_experimental_social_browser),
-        stringResource(
-            R.string.settings_experimental_social_browser_sub,
-            vm.socialBrowserEnabledCount(),
-            vm.socialBrowserTotalCount(),
-        ),
-    ) {
-        vm.openSettingsRoute(SettingsRoute.SOCIAL_BROWSER)
-    }
     if (pending != null) {
         ExperimentalGrantDialog(
             missing = missing,
@@ -898,10 +1607,10 @@ private fun ExperimentalPage(vm: LauncherViewModel) {
                 }
             },
             onTurnOn = {
+                vm.refreshGrants()
                 val feature = pending ?: return@ExperimentalGrantDialog
                 if (ExperimentalGrants.missing(context, vm.grants, feature).isNotEmpty()) return@ExperimentalGrantDialog
                 when (feature) {
-                    ExperimentalGrants.Feature.MAD_WINDOWS -> vm.setExperimentalMadWindows(true)
                     ExperimentalGrants.Feature.NAV_SHORTCUTS -> vm.setExperimentalNavShortcuts(true)
                     ExperimentalGrants.Feature.MAD_RECENTS -> vm.setExperimentalMadRecents(true)
                 }
@@ -1019,7 +1728,7 @@ private fun BrowserAbsentWindow(onClose: () -> Unit, content: @Composable () -> 
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.88f)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(lookCorner())
                 .background(theme.colors.card),
         ) {
             Row(
@@ -1134,7 +1843,7 @@ private fun BrowserModeRow(
                     fontSize = 12.sp,
                     modifier = Modifier
                         .padding(top = 6.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(lookCorner())
                         .background(if (on) theme.colors.primary else theme.colors.bg)
                         .clickable { onPick(mode) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1194,7 +1903,7 @@ private fun AddBrowserAppDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 480.dp)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(lookCorner())
                 .background(theme.colors.card)
                 .padding(16.dp),
         ) {
@@ -1213,7 +1922,7 @@ private fun AddBrowserAppDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 10.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(theme.colors.bg)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 decorationBox = { inner ->
@@ -1257,7 +1966,7 @@ private fun BrowserUrlDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(lookCorner())
                 .background(theme.colors.card)
                 .padding(16.dp),
         ) {
@@ -1281,7 +1990,7 @@ private fun BrowserUrlDialog(
                 cursorBrush = SolidColor(theme.colors.fg),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
                     .background(theme.colors.bg)
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             )
@@ -1321,7 +2030,7 @@ private fun ExperimentalGrantDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(lookCorner())
                 .background(theme.colors.card)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1354,7 +2063,7 @@ private fun ExperimentalGrantDialog(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(lookCorner())
                         .background(theme.colors.primary)
                         .clickable { onOpenGrant(id) }
                         .padding(vertical = 12.dp),
@@ -1379,28 +2088,33 @@ private fun ExperimentalGrantDialog(
 @Composable
 private fun PermissionsPage(vm: LauncherViewModel) {
     val theme = LocalMadTheme.current
-    if (!vm.independentActionBox) {
-        val limited = vm.platformProfile.capabilities
-            .filterKeys {
-                (vm.useMadShadeWindows || it !in MadShadeWindows.experimentalFeatures) &&
-                    (vm.useNavShortcuts || it != com.madlauncher.platform.PlatformFeature.NAV_SHORTCUT_OVERLAY)
+    Text(
+        stringResource(R.string.setup_permissions_now),
+        color = theme.colors.muted,
+        fontSize = 12.sp,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    val grants = vm.grants
+    val context = LocalContext.current
+    HubRow(stringResource(R.string.tour_show), stringResource(R.string.tour_show_sub)) { vm.openTour(); vm.closeSettings() }
+    HubRow(stringResource(R.string.setup_row_home_title), if (grants.defaultHome) stringResource(R.string.setup_done) else stringResource(R.string.setup_row_home_why)) { vm.openPermissionsSetup(); vm.closeSettings() }
+    HubRow(stringResource(R.string.setup_row_listener_title), if (grants.notificationListener) stringResource(R.string.setup_done) else stringResource(R.string.setup_row_listener_why)) { vm.openPermissionsSetup(); vm.closeSettings() }
+    HubRow(stringResource(R.string.setup_row_contacts_title), if (grants.contacts) stringResource(R.string.setup_done) else stringResource(R.string.setup_row_contacts_why)) { vm.openPermissionsSetup(); vm.closeSettings() }
+    HubRow(stringResource(R.string.setup_row_post_title), if (grants.postNotifications) stringResource(R.string.setup_done) else stringResource(R.string.setup_row_post_why)) { vm.openPermissionsSetup(); vm.closeSettings() }
+    if (!grants.systemDefault) {
+        HubRow(
+            stringResource(R.string.setup_row_a11y_title),
+            if (grants.accessibility) stringResource(R.string.setup_done) else stringResource(R.string.setup_row_a11y_why),
+        ) {
+            if (grants.accessibility) return@HubRow
+            runCatching {
+                context.startActivity(
+                    com.madlauncher.data.PermissionChecker.accessibilitySettings(context)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
             }
-            .values
-            .count { it.isIssue }
-        if (limited > 0) {
-            Text(
-                stringResource(R.string.platform_permissions_warning, limited),
-                color = theme.colors.yellow,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(theme.colors.yellow.copy(alpha = 0.1f))
-                    .clickable { vm.openSettingsRoute(SettingsRoute.NOT_WORKING) }
-                    .padding(10.dp),
-            )
         }
     }
-    HubRow(stringResource(R.string.settings_permissions_row_title), stringResource(R.string.settings_permissions_row_subtitle)) { vm.openSetup(); vm.closeSettings() }
 }
 
 @Composable
@@ -1432,8 +2146,8 @@ private fun EditDocksPage(vm: LauncherViewModel) {
             )
         }
         Text(stringResource(R.string.settings_dock_preview_hint), color = c.muted, fontSize = 12.sp)
-        Column(
-            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+        SliderScrollColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
     Text(stringResource(R.string.dock_bottom), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -1459,21 +2173,23 @@ private fun EditDocksPage(vm: LauncherViewModel) {
         fontSize = 11.sp,
     )
     Text(stringResource(R.string.dock_height), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-    Slider(
+    MadSlider(
         value = s.dockHeightDp.coerceIn(56f, 148f),
         onValueChange = { v ->
-            vm.patchAppearanceDraft {
+            vm.patchAppearanceDraft(live = true) {
                 val cap = maxDockIconDp(v, it.iconLabelSizeSp)
                 it.copy(dockHeightDp = v, dockIconSizeDp = it.dockIconSizeDp.coerceIn(32f, cap))
             }
         },
+        onValueChangeFinished = { vm.commitAppearanceDraft() },
         enabled = !bottomFollows,
         valueRange = 56f..148f,
     )
     Text(stringResource(R.string.dock_icon_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-    Slider(
+    MadSlider(
         value = iconValue.coerceIn(32f, iconCap.coerceAtLeast(32f)),
-        onValueChange = { v -> vm.patchAppearanceDraft { it.copy(dockIconSizeDp = v) } },
+        onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(dockIconSizeDp = v) } },
+        onValueChangeFinished = { vm.commitAppearanceDraft() },
         enabled = !bottomFollows,
         valueRange = 32f..iconCap.coerceAtLeast(32.5f),
     )
@@ -1539,14 +2255,14 @@ private fun EditDocksPage(vm: LauncherViewModel) {
                 color = c.fg,
                 fontSize = 13.sp,
             )
-            Slider(
+            MadSlider(
                 value = thickness,
                 onValueChange = { v -> vm.patchEdgePanel(side) { it.copy(thicknessDp = v) } },
                 enabled = !edgeFollows,
                 valueRange = 48f..160f,
             )
             Text(stringResource(R.string.dock_icon_size), color = c.fg, fontSize = 13.sp)
-            Slider(
+            MadSlider(
                 value = panel.iconSizeDp.coerceIn(24f, edgeCap),
                 onValueChange = { v -> vm.patchEdgePanel(side) { it.copy(iconSizeDp = v) } },
                 enabled = !edgeFollows,
@@ -1628,7 +2344,7 @@ private fun ShareApkPage(vm: LauncherViewModel) {
             contentDescription = stringResource(R.string.share_apk_title),
             modifier = Modifier
                 .size(220.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .clip(lookCorner())
                 .background(Color.White)
                 .padding(10.dp),
         )
@@ -1688,130 +2404,62 @@ private fun ShareApkPage(vm: LauncherViewModel) {
 @Composable
 private fun ExtrasPage(vm: LauncherViewModel) {
     val c = LocalMadTheme.current.colors
+    ToggleRow(stringResource(R.string.extras_advanced), vm.appearanceSettings.showAdvanced) {
+        vm.patchAppearanceDraft { it.copy(showAdvanced = !it.showAdvanced) }
+    }
+    Text(
+        stringResource(R.string.extras_advanced_sub),
+        color = c.muted,
+        fontSize = 12.sp,
+        modifier = Modifier.padding(bottom = 8.dp),
+    )
+    if (!vm.independentActionBox && vm.appearanceSettings.showAdvanced) {
+        MadRecentsBlock(vm)
+    }
     if (!vm.independentActionBox) {
-        HubRow(stringResource(R.string.settings_route_fonts), stringResource(R.string.settings_hub_fonts_subtitle)) {
-            vm.openSettingsRoute(SettingsRoute.FONTS)
+        HubRow(stringResource(R.string.settings_route_chats), stringResource(R.string.chats_intro)) {
+            vm.openSettingsRoute(SettingsRoute.CHATS)
         }
     }
-    if (!vm.independentActionBox) {
-        HubRow(
-            stringResource(R.string.settings_route_experimental),
-            stringResource(R.string.settings_hub_experimental_subtitle),
-        ) { vm.openSettingsRoute(SettingsRoute.EXPERIMENTAL) }
-    }
-    HubRow(
-        stringResource(R.string.settings_route_not_working),
-        stringResource(R.string.settings_hub_not_working_subtitle),
-    ) { vm.openSettingsRoute(SettingsRoute.NOT_WORKING) }
     if (!vm.independentActionBox && com.madlauncher.data.MadApkShare.isDistributorBuild()) {
         HubRow(
             stringResource(R.string.settings_route_share_apk),
             stringResource(R.string.settings_hub_share_apk_subtitle),
         ) { vm.openSettingsRoute(SettingsRoute.SHARE_APK) }
     }
-    if (vm.independentActionBox) {
-        SectionLabel(stringResource(R.string.extras_language_section))
-        Text(
-            stringResource(R.string.extras_language_follows_system),
-            color = c.muted,
-            fontSize = 12.sp,
-        )
-        ExtrasMessageForm(vm)
-        return
+    if (!vm.independentActionBox) {
+        HubRow(
+            stringResource(R.string.extras_run_setup),
+            stringResource(R.string.extras_run_setup_sub),
+        ) {
+            vm.replaySetup()
+            vm.closeSettings()
+        }
     }
-    val revision = vm.installedLanguageRevision
-    val installed = vm.installedLanguagePacks
-    val selectedFile = vm.appearanceSettings.languageOverlay
-    val context = LocalContext.current
-    var dropdownOpen by remember { mutableStateOf(false) }
-    var getMoreOpen by remember { mutableStateOf(false) }
-
-    LaunchedEffect(revision) {
-        vm.refreshInstalledLanguagePacks()
-    }
-
-    LaunchedEffect(Unit) {
-        vm.refreshInstalledLanguagePacks()
-        if (vm.remoteLanguageCatalog.isEmpty()) vm.refreshRemoteLanguageCatalog()
-    }
-
-    val labelMap = vm.remoteLanguageCatalog.associate { it.fileName to it.label } + vm.installedLanguageLabels
-    val bundled = LanguageCatalog.bundledEntries(context, labelMap)
-    val bundledFiles = bundled.map { it.fileName }.toSet()
-    val dropdownPacks = (installed + bundled)
-        .filter { com.madlauncher.data.LanguageCodes.isShippedPack(it.fileName) }
-        .distinctBy { it.fileName }
-        .sortedBy { it.label.lowercase() }
-
-    fun packLabel(fileName: String, label: String): String =
-        if (fileName in bundledFiles) context.getString(R.string.extras_language_bundled, label) else label
-
-    val selectedLabel = when {
-        selectedFile.isBlank() -> stringResource(R.string.extras_language_english)
-        else -> dropdownPacks.find { it.fileName == selectedFile }?.let { packLabel(it.fileName, it.label) }
-            ?: packLabel(selectedFile, LanguageCatalog.labelFromFileName(selectedFile))
-    }
-
     SectionLabel(stringResource(R.string.extras_language_section))
     Text(
-        stringResource(R.string.extras_language_hint),
+        stringResource(R.string.extras_language_follows_system),
         color = c.muted,
         fontSize = 12.sp,
     )
-    Spacer(Modifier.height(8.dp))
-    Box(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(c.bg)
-                .clickable { dropdownOpen = true }
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(selectedLabel, color = c.fg, modifier = Modifier.weight(1f), fontSize = 14.sp)
-            Text("▾", color = c.muted, fontSize = 16.sp)
-        }
-        DropdownMenu(
-            expanded = dropdownOpen,
-            onDismissRequest = { dropdownOpen = false },
-        ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.extras_language_english), color = c.fg) },
-                onClick = {
-                    vm.setLanguageOverlay("")
-                    dropdownOpen = false
-                },
-            )
-            dropdownPacks.forEach { entry ->
-                androidx.compose.runtime.key(entry.fileName) {
-                    DropdownMenuItem(
-                        text = { Text(packLabel(entry.fileName, entry.label), color = c.fg) },
-                        onClick = {
-                            vm.setLanguageOverlay(entry.fileName)
-                            dropdownOpen = false
-                        },
-                    )
-                }
-            }
-        }
-    }
-    if (getMoreOpen) {
-        GetMoreLanguagesDialog(
-            vm = vm,
-            labelMap = labelMap,
-            onDismiss = { getMoreOpen = false },
-        )
-    }
     ExtrasMessageForm(vm)
 }
 
 @Composable
 private fun ExtrasMessageForm(vm: LauncherViewModel) {
     val c = LocalMadTheme.current.colors
+    val theme = LocalMadTheme.current
     var name by rememberSaveable { mutableStateOf("") }
     var email by rememberSaveable { mutableStateOf("") }
     var body by rememberSaveable { mutableStateOf("") }
+    val sending = vm.helpImproveSending
+    LaunchedEffect(vm.helpImproveThanks) {
+        if (vm.helpImproveThanks) {
+            name = ""
+            email = ""
+            body = ""
+        }
+    }
     SectionLabel(stringResource(R.string.extras_message_section))
     Text(
         stringResource(R.string.extras_message_hint),
@@ -1826,20 +2474,59 @@ private fun ExtrasMessageForm(vm: LauncherViewModel) {
     ExtrasField(stringResource(R.string.extras_message_body), body, minLines = 4) { body = it }
     Spacer(Modifier.height(12.dp))
     Text(
-        stringResource(R.string.extras_message_submit),
+        stringResource(if (sending) R.string.extras_message_sending else R.string.extras_message_submit),
         color = c.bg,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         textAlign = TextAlign.Center,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(c.primary)
+            .clip(lookCorner())
+            .background(if (sending) c.muted else c.primary)
             .clickable {
-                vm.submitHelpImprove(name, email, body)
+                if (!sending) vm.submitHelpImprove(name, email, body)
             }
             .padding(vertical = 14.dp),
     )
+    if (vm.helpImproveThanks) {
+        ExtrasThanksDialog(theme) { vm.dismissHelpImproveThanks() }
+    }
+}
+
+@Composable
+private fun ExtrasThanksDialog(
+    theme: com.madlauncher.ui.theme.MadThemeSpec,
+    onDismiss: () -> Unit,
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(lookCorner())
+                .background(theme.colors.card)
+                .padding(16.dp),
+        ) {
+            Text(
+                stringResource(R.string.extras_message_thanks_title),
+                color = theme.colors.fg,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 18.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                stringResource(R.string.extras_message_thanks_body),
+                color = theme.colors.muted,
+                fontSize = 14.sp,
+            )
+            Spacer(Modifier.height(16.dp))
+            DialogButton(
+                label = stringResource(R.string.extras_message_thanks_ok),
+                primary = true,
+                onClick = onDismiss,
+                theme = theme,
+            )
+        }
+    }
 }
 
 @Composable
@@ -1853,9 +2540,9 @@ private fun ExtrasField(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(lookCorner())
             .background(c.bg)
-            .border(1.dp, c.border, RoundedCornerShape(10.dp))
+            .border(1.dp, c.border, lookCorner())
             .padding(10.dp),
     ) {
         BasicTextField(
@@ -1874,115 +2561,77 @@ private fun ExtrasField(
 }
 
 @Composable
-private fun GetMoreLanguagesDialog(
-    vm: LauncherViewModel,
-    labelMap: Map<String, String>,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    val c = LocalMadTheme.current.colors
-    val revision = vm.installedLanguageRevision
-    val installedFiles = vm.installedLanguagePacks.map { it.fileName }.toSet()
-    val available = vm.remoteLanguageCatalog.filter { it.fileName !in installedFiles }
-    val downloading = vm.languageDownloadingFile
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(c.card)
-                .padding(16.dp)
-                .heightIn(max = 420.dp)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            Text(
-                stringResource(R.string.extras_get_more_title),
-                color = c.fg,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp,
-            )
-            Spacer(Modifier.height(12.dp))
-            vm.languageDownloadError?.let { err ->
-                Text(err, color = c.red, fontSize = 13.sp)
-                Spacer(Modifier.height(8.dp))
-            }
-            when {
-                vm.remoteLanguageLoading -> Text(stringResource(R.string.extras_loading), color = c.muted, fontSize = 14.sp)
-                vm.languageCatalogError != null -> Text(
-                    vm.languageCatalogError ?: stringResource(R.string.extras_download_failed),
-                    color = c.muted,
-                    fontSize = 14.sp,
-                )
-                available.isEmpty() -> Text(stringResource(R.string.extras_no_more_languages), color = c.muted, fontSize = 14.sp)
-                else -> available.forEach { entry ->
-                    val isDownloading = downloading == entry.fileName
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(enabled = downloading == null && !isDownloading) {
-                                vm.downloadAndApplyLanguage(entry)
-                            }
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(entry.label, color = c.fg, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        Text(
-                            when {
-                                isDownloading -> stringResource(R.string.extras_downloading)
-                                else -> entry.fileName
-                            },
-                            color = if (isDownloading) c.primary else c.muted,
-                            fontSize = 11.sp,
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                stringResource(R.string.action_close),
-                color = c.primary,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .clickable(onClick = onDismiss)
-                    .padding(8.dp),
-            )
-        }
-    }
-}
+private fun settingsLook() = currentLookChrome()
 
 @Composable
 private fun HubRow(title: String, subtitle: String, onClick: () -> Unit) {
+    val theme = LocalMadTheme.current
+    val chrome = settingsLook()
+    val shape = RoundedCornerShape(chrome.rowRadius)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(shape)
+            .background(
+                if (chrome.hairline) Color.Transparent
+                else chrome.fill.copy(alpha = chrome.fill.alpha.coerceIn(0.35f, 0.96f)),
+            )
+            .then(
+                if (chrome.hairline) {
+                    Modifier.drawBehind {
+                        drawLine(
+                            color = theme.colors.fg.copy(alpha = 0.18f),
+                            start = androidx.compose.ui.geometry.Offset(0f, size.height - 1f),
+                            end = androidx.compose.ui.geometry.Offset(size.width, size.height - 1f),
+                            strokeWidth = 1f,
+                        )
+                    }
+                } else if (chrome.borderWidth > 0.dp && chrome.border.alpha > 0.01f) {
+                    Modifier.border(chrome.borderWidth, chrome.border, shape)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 14.dp),
     ) {
-        Text(title, color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-        Text(subtitle, color = LocalMadTheme.current.colors.muted, fontSize = 12.sp)
+        Text(title, color = theme.colors.fg, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyLarge, fontFamily = chrome.font)
+        Text(subtitle, color = theme.colors.muted, style = MaterialTheme.typography.bodyMedium, fontFamily = chrome.font)
     }
 }
 
 @Composable
 internal fun SectionLabel(text: String) {
-    Text(text.uppercase(), color = LocalMadTheme.current.colors.muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    val chrome = settingsLook()
+    val lookNow = com.madlauncher.AppearanceBridge.settings
+    val pixelLabel = lookNow.madLookChosen && (lookNow.madLook == com.madlauncher.data.MadLookId.SIGNAL || lookNow.madLook == com.madlauncher.data.MadLookId.BIT_8)
+    val shown = if (chrome.hairline) text else if (pixelLabel) text.uppercase() else text
+    Text(
+        shown,
+        color = LocalMadTheme.current.colors.muted,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
+        fontFamily = chrome.font,
+        letterSpacing = if (shown == text.uppercase()) 1.4.sp else 0.4.sp,
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+    )
 }
 
 @Composable
 private fun SegmentedRow(labels: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    val chrome = settingsLook()
+    val c = LocalMadTheme.current.colors
+    val shape = RoundedCornerShape(chrome.rowRadius)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
         labels.forEachIndexed { idx, label ->
             Text(
                 label,
-                color = if (idx == selected) LocalMadTheme.current.colors.fg else LocalMadTheme.current.colors.muted,
-                fontSize = 12.sp,
+                color = if (idx == selected) c.fg else c.muted,
+                style = MaterialTheme.typography.bodyLarge,
+                fontFamily = chrome.font,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (idx == selected) LocalMadTheme.current.colors.primary.copy(alpha = 0.35f) else LocalMadTheme.current.colors.secondary)
+                    .clip(shape)
+                    .background(if (idx == selected) c.primary.copy(alpha = 0.35f) else c.secondary.copy(alpha = 0.55f))
                     .clickable { onPick(idx) }
                     .padding(horizontal = 10.dp, vertical = 8.dp),
             )
@@ -1990,17 +2639,109 @@ private fun SegmentedRow(labels: List<String>, selected: Int, onPick: (Int) -> U
     }
 }
 
+private val sliderScrollUnlocked = mutableStateOf(false)
+
+/** Set while a finger is down on a [MadSlider], so the parent list does not take the drag. */
+val LocalSliderScrollLock = staticCompositionLocalOf { sliderScrollUnlocked }
+
 @Composable
-private fun AlphaSlider(label: String, value: Float, onChange: (Float) -> Unit) {
-    Text(label, color = LocalMadTheme.current.colors.fg, fontSize = 13.sp)
-    Slider(value = value.coerceIn(0f, 1f), onValueChange = onChange, valueRange = 0f..1f)
+fun SliderScrollColumn(
+    modifier: Modifier = Modifier,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val lock = remember { mutableStateOf(false) }
+    CompositionLocalProvider(LocalSliderScrollLock provides lock) {
+        Column(
+            modifier = modifier.verticalScroll(rememberScrollState(), enabled = !lock.value),
+            verticalArrangement = verticalArrangement,
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun MadSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    steps: Int = 0,
+    onValueChangeFinished: (() -> Unit)? = null,
+) {
+    val lock = LocalSliderScrollLock.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    SideEffect {
+        if (pressed) lock.value = true
+    }
+    DisposableEffect(pressed) {
+        if (!pressed) lock.value = false
+        onDispose { lock.value = false }
+    }
+    val start = valueRange.start
+    val end = valueRange.endInclusive
+    val safeEnd = if (end > start) end else start + 0.001f
+    Slider(
+        value = value.coerceIn(start, safeEnd),
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        enabled = enabled,
+        onValueChangeFinished = onValueChangeFinished,
+        valueRange = start..safeEnd,
+        steps = steps,
+        interactionSource = interaction,
+    )
+}
+
+@Composable
+private fun RangeSlider(
+    label: String,
+    value: Float,
+    min: Float,
+    max: Float,
+    onFinished: () -> Unit = {},
+    onChange: (Float) -> Unit,
+) {
+    val chrome = settingsLook()
+    Text(label, color = LocalMadTheme.current.colors.fg, style = MaterialTheme.typography.bodyLarge, fontFamily = chrome.font)
+    MadSlider(
+        value = value,
+        onValueChange = onChange,
+        onValueChangeFinished = onFinished,
+        valueRange = min..max,
+    )
+}
+
+@Composable
+private fun AlphaSlider(
+    label: String,
+    value: Float,
+    onFinished: () -> Unit = {},
+    onChange: (Float) -> Unit,
+) {
+    Text(label, color = LocalMadTheme.current.colors.fg, style = MaterialTheme.typography.bodyLarge)
+    MadSlider(
+        value = value,
+        onValueChange = onChange,
+        onValueChangeFinished = onFinished,
+        valueRange = 0f..1f,
+    )
 }
 
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
+    val chrome = settingsLook()
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = LocalMadTheme.current.colors.fg, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = { onToggle() })
+        Text(
+            label,
+            color = LocalMadTheme.current.colors.fg,
+            style = MaterialTheme.typography.bodyLarge,
+            fontFamily = chrome.font,
+            modifier = Modifier.weight(1f),
+        )
+        MadSwitch(checked = checked, onCheckedChange = { onToggle() })
     }
 }
 
@@ -2016,10 +2757,10 @@ private fun FlowRowPicker(
         items.forEach { item ->
             Text(
                 gestureActionLabel(item, experimental),
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.bodyLarge,
                 color = if (item == selected) LocalMadTheme.current.colors.fg else LocalMadTheme.current.colors.muted,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(lookCorner())
                     .background(if (item == selected) LocalMadTheme.current.colors.primary.copy(alpha = 0.3f) else Color.Transparent)
                     .clickable { onPick(item) }
                     .padding(horizontal = 8.dp, vertical = 4.dp),
@@ -2055,7 +2796,6 @@ private fun gestureActionLabel(action: GestureActionId, experimental: Boolean): 
     GestureActionId.RECENTS -> stringResource(R.string.gesture_action_recents)
     GestureActionId.CUSTOMIZE -> stringResource(R.string.gesture_action_customize)
     GestureActionId.LOCK_SCREEN -> stringResource(R.string.gesture_action_lock_screen)
-    GestureActionId.HIDDEN_APPS -> stringResource(R.string.gesture_action_hidden_apps)
 }
 
 @Composable

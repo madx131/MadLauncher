@@ -32,17 +32,18 @@ import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.platform.FeatureStatus
 import com.madlauncher.platform.PlatformFeature
 import com.madlauncher.platform.PlatformHelp
-import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun SetupCompatibilitySection(
     vm: LauncherViewModel,
     requiredDone: Boolean,
 ) {
+    val g = guidePalette()
     if (!requiredDone) {
         Text(
             stringResource(R.string.compat_selftest_waiting),
-            color = LocalMadTheme.current.colors.muted,
+            color = g.muted,
             fontSize = 11.sp,
             lineHeight = 15.sp,
             modifier = Modifier.padding(top = 8.dp),
@@ -64,14 +65,14 @@ fun SetupCompatibilitySection(
         Spacer(Modifier.height(12.dp))
         Text(
             stringResource(R.string.compat_selftest_title),
-            color = LocalMadTheme.current.colors.fg,
+            color = g.fg,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
             stringResource(R.string.compat_selftest_subtitle),
-            color = LocalMadTheme.current.colors.muted,
+            color = g.muted,
             fontSize = 11.sp,
             lineHeight = 15.sp,
             modifier = Modifier.fillMaxWidth(),
@@ -81,9 +82,9 @@ fun SetupCompatibilitySection(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(LocalMadTheme.current.colors.bg)
-                .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(12.dp))
+                .clip(lookCorner())
+                .background(g.card)
+                .border(1.dp, g.line, lookCorner())
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -96,7 +97,7 @@ fun SetupCompatibilitySection(
         Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.compat_feature_results),
-            color = LocalMadTheme.current.colors.muted,
+            color = g.muted,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.fillMaxWidth(),
@@ -104,16 +105,16 @@ fun SetupCompatibilitySection(
         PlatformFeature.entries.forEach { feature ->
             val status = vm.featureStatus(feature)
             val (fg, label) = when (status) {
-                FeatureStatus.WORKING -> LocalMadTheme.current.colors.green to PlatformHelp.statusLabel(status)
-                FeatureStatus.DEGRADED -> LocalMadTheme.current.colors.yellow to PlatformHelp.statusLabel(status)
-                FeatureStatus.UNAVAILABLE -> LocalMadTheme.current.colors.red to PlatformHelp.statusLabel(status)
-                FeatureStatus.UNKNOWN -> LocalMadTheme.current.colors.muted to PlatformHelp.statusLabel(status)
-                FeatureStatus.NOT_INSTALLED -> LocalMadTheme.current.colors.muted to PlatformHelp.statusLabel(status)
+                FeatureStatus.WORKING -> g.green to PlatformHelp.statusLabel(status)
+                FeatureStatus.DEGRADED -> g.yellow to PlatformHelp.statusLabel(status)
+                FeatureStatus.UNAVAILABLE -> g.red to PlatformHelp.statusLabel(status)
+                FeatureStatus.UNKNOWN -> g.muted to PlatformHelp.statusLabel(status)
+                FeatureStatus.NOT_INSTALLED -> g.muted to PlatformHelp.statusLabel(status)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     PlatformHelp.featureTitle(feature),
-                    color = LocalMadTheme.current.colors.fg,
+                    color = g.fg,
                     fontSize = 11.sp,
                     modifier = Modifier.weight(1f),
                 )
@@ -130,11 +131,11 @@ fun SetupCompatibilitySection(
             Text(
                 if (vm.platformProbing) stringResource(R.string.platform_checking)
                 else stringResource(R.string.platform_recheck),
-                color = LocalMadTheme.current.colors.primary,
+                color = g.blue,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(lookCorner())
                     .clickable(enabled = !vm.platformProbing) {
                         vm.recheckCompatibility()
                     }
@@ -149,13 +150,14 @@ fun SetupCompatibilitySection(
         }
         Text(
             submitLabel,
-            color = LocalMadTheme.current.colors.accent,
-            fontSize = 12.sp,
+            color = g.onBlue,
+            fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(LocalMadTheme.current.colors.accent.copy(alpha = 0.14f))
+                .clip(lookCorner())
+                .background(g.blue)
                 .clickable(enabled = !submitting) {
                     submitting = true
                     vm.submitCompatibilityReport(name, email, notes) { submitting = false }
@@ -165,7 +167,7 @@ fun SetupCompatibilitySection(
         if (!vm.compatibilityReportSubmitted) {
             Text(
                 stringResource(R.string.compat_skip),
-                color = LocalMadTheme.current.colors.muted,
+                color = g.muted,
                 fontSize = 11.sp,
                 modifier = Modifier
                     .clickable { vm.skipCompatibilityReport() }
@@ -174,7 +176,7 @@ fun SetupCompatibilitySection(
         }
         Text(
             stringResource(R.string.compat_github_hint),
-            color = LocalMadTheme.current.colors.muted,
+            color = g.muted,
             fontSize = 10.sp,
             lineHeight = 13.sp,
             modifier = Modifier.fillMaxWidth(),
@@ -184,30 +186,32 @@ fun SetupCompatibilitySection(
 
 @Composable
 private fun InfoLine(label: String, value: String) {
+    val g = guidePalette()
     Row(modifier = Modifier.fillMaxWidth()) {
-        Text("$label: ", color = LocalMadTheme.current.colors.muted, fontSize = 11.sp)
-        Text(value, color = LocalMadTheme.current.colors.fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text("$label: ", color = g.muted, fontSize = 11.sp)
+        Text(value, color = g.fg, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
 }
 
 @Composable
 private fun CompatField(hint: String, value: String, onChange: (String) -> Unit) {
+    val g = guidePalette()
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(LocalMadTheme.current.colors.bg)
-            .border(1.dp, LocalMadTheme.current.colors.border, RoundedCornerShape(10.dp))
+            .clip(lookCorner())
+            .background(g.bg)
+            .border(1.dp, g.line, lookCorner())
             .padding(10.dp),
     ) {
         BasicTextField(
             value = value,
             onValueChange = onChange,
-            textStyle = androidx.compose.ui.text.TextStyle(color = LocalMadTheme.current.colors.fg, fontSize = 13.sp),
-            cursorBrush = SolidColor(LocalMadTheme.current.colors.primary),
+            textStyle = androidx.compose.ui.text.TextStyle(color = g.fg, fontSize = 13.sp),
+            cursorBrush = SolidColor(g.blue),
             modifier = Modifier.fillMaxWidth(),
             decorationBox = { inner ->
-                if (value.isEmpty()) Text(hint, color = LocalMadTheme.current.colors.muted, fontSize = 13.sp)
+                if (value.isEmpty()) Text(hint, color = g.muted, fontSize = 13.sp)
                 inner()
             },
         )

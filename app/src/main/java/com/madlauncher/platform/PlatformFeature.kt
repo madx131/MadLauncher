@@ -34,22 +34,12 @@ enum class PlatformFeature {
     QS_TOGGLE_SYNC,
     NAV_SHORTCUT_OVERLAY,
     SYSTEM_SHADE_EXPAND,
-    ACTIONBOX_RECIPIENT_HISTORY,
-    ACTIONBOX_WHATSAPP_CALL,
-    ACTIONBOX_PHONE_CALL,
-    ACTIONBOX_OTT_CALL,
-    ACTIONBOX_SOCIAL_POST,
-    ACTIONBOX_META_SOCIAL,
-    ACTIONBOX_MESSAGING,
-    ACTIONBOX_CONTACT_LOOKUP,
-    ACTIONBOX_AI,
-    ACTIONBOX_TRANSLATE,
-    ACTIONBOX_NOTES,
-    ACTIONBOX_NAV,
-    /** Social app DM inboxes. In-app deep links are not working. */
-    ACTIONBOX_SOCIAL_DM,
-    /** Space posts that open Truth Social. The app redirect is not working. */
-    ACTIONBOX_TRUTH_POST,
+    /** A person shortcut opens a chat. Nothing is sent until Send in the app. */
+    SHORTCUT_MESSAGE,
+    /** A person shortcut opens the Phone app with the number. */
+    SHORTCUT_PHONE_CALL,
+    /** Other apps have no public call API. A message shortcut can still open the chat. */
+    SHORTCUT_OTHER_CALL,
 }
 
 enum class FeatureStatus {

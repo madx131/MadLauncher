@@ -31,12 +31,15 @@ import androidx.compose.ui.unit.sp
 import com.madlauncher.R
 import com.madlauncher.data.LaunchableApp
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun RecentsPanel(
     apps: List<LaunchableApp>,
     onLaunch: (LaunchableApp) -> Unit,
     onClose: () -> Unit,
+    onDismiss: (LaunchableApp) -> Unit,
+    onDismissAll: () -> Unit,
     showUsageAccessHint: Boolean = false,
     onUsageAccess: () -> Unit = {},
 ) {
@@ -51,13 +54,25 @@ fun RecentsPanel(
                 .align(Alignment.Center)
                 .padding(24.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
+                .clip(lookCorner())
                 .background(LocalMadTheme.current.colors.card)
                 .clickable(enabled = false) {}
                 .padding(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.recents_title), color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, modifier = Modifier.weight(1f))
+                if (apps.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.recents_clear_all),
+                        color = LocalMadTheme.current.colors.primary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier
+                            .clip(lookCorner())
+                            .clickable(onClick = onDismissAll)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
                 IconButton(onClick = onClose) {
                     Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.recents_close), tint = LocalMadTheme.current.colors.fg)
                 }
@@ -69,7 +84,7 @@ fun RecentsPanel(
                     fontSize = 12.sp,
                     modifier = Modifier
                         .padding(top = 8.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(lookCorner())
                         .clickable(onClick = onUsageAccess)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                 )
@@ -81,16 +96,28 @@ fun RecentsPanel(
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(apps, key = { it.id }) { app ->
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .clickable { onLaunch(app) }
-                                .padding(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            AppIcon(app.icon, app.label, 36.dp, 10.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(app.label, color = LocalMadTheme.current.colors.fg, fontSize = 16.sp)
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(lookCorner())
+                                    .clickable { onLaunch(app) }
+                                    .padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AppIcon(app.icon, app.label, 36.dp, 10.dp)
+                                Spacer(Modifier.width(8.dp))
+                                Text(app.label, color = LocalMadTheme.current.colors.fg, fontSize = 16.sp)
+                            }
+                            IconButton(onClick = { onDismiss(app) }) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    contentDescription = stringResource(R.string.recents_dismiss),
+                                    tint = LocalMadTheme.current.colors.muted,
+                                )
+                            }
                         }
                     }
                 }

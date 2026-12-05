@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.madlauncher.R
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -53,6 +53,7 @@ import kotlin.math.sin
 fun AccentColorPicker(
     selectedArgb: Long,
     onPick: (Long) -> Unit,
+    onPickFinished: () -> Unit = {},
     title: String = stringResource(R.string.settings_section_accent),
     subtitle: String = stringResource(R.string.settings_accent_tap_wheel),
 ) {
@@ -66,7 +67,7 @@ fun AccentColorPicker(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(lookCorner())
             .background(theme.colors.secondary)
             .clickable { open = true }
             .padding(horizontal = 12.dp, vertical = 12.dp),
@@ -80,17 +81,21 @@ fun AccentColorPicker(
         )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                subtitle,
+                title,
                 color = theme.colors.fg,
                 fontWeight = FontWeight.Medium,
                 fontSize = 14.sp,
             )
+            Text(subtitle, color = theme.colors.muted, fontSize = 12.sp)
             Text(hex, color = theme.colors.muted, fontSize = 12.sp)
         }
     }
 
     if (open) {
-        Dialog(onDismissRequest = { open = false }) {
+        Dialog(onDismissRequest = {
+            open = false
+            onPickFinished()
+        }) {
             val c = LocalMadTheme.current.colors
             Column(
                 modifier = Modifier
@@ -121,9 +126,12 @@ fun AccentColorPicker(
                     fontSize = 14.sp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(lookCorner())
                         .background(c.primary)
-                        .clickable { open = false }
+                        .clickable {
+                            open = false
+                            onPickFinished()
+                        }
                         .padding(vertical = 12.dp),
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
@@ -243,14 +251,13 @@ private fun ColorWheelPanel(
             .fillMaxWidth()
             .padding(top = 8.dp),
     )
-    Slider(
+    MadSlider(
         value = value,
         onValueChange = {
             value = it
             emit()
         },
         valueRange = 0.05f..1f,
-        modifier = Modifier.fillMaxWidth(),
     )
 
     Row(

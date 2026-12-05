@@ -94,6 +94,16 @@ sealed class SearchInAppResult {
     data object Failed : SearchInAppResult()
 }
 
+/** Outcome of [IntentExecutor.openConversation]. */
+sealed class OpenConversationResult {
+    data object Opened : OpenConversationResult()
+    /** Accessibility is searching and tapping the contact (non-Messenger apps). */
+    data object Automating : OpenConversationResult()
+    /** Name copied; app opened — paste into Search. */
+    data object AssistedClipboard : OpenConversationResult()
+    data object Failed : OpenConversationResult()
+}
+
 class IntentExecutor(
     private val context: Context,
 ) {
@@ -318,8 +328,8 @@ class IntentExecutor(
     }
 
     /** `@` after picking a contact: open that chat/composer ready for typing. */
-    fun openConversation(app: InstalledActionApp, contact: ContactEntry): Boolean {
-        if (openFromLiveNotif(app.packageName, contact)) return true
+    fun openConversation(app: InstalledActionApp, contact: ContactEntry): OpenConversationResult {
+        if (openFromLiveNotif(app.packageName, contact)) return OpenConversationResult.Opened
         val pkg = app.packageName.lowercase()
         val phone = contact.phone.orEmpty().trim()
         val email = contact.email.orEmpty().trim()
@@ -331,17 +341,48 @@ class IntentExecutor(
             DirectConversation.Sms -> openSmsThread(phone, app.packageName)
             DirectConversation.Search -> false
         }
-        if (opened) return true
+        if (opened) return OpenConversationResult.Opened
+        if (contact.name.isNotBlank() &&
+            com.madlauncher.data.ChatShortcutIndex.openNamed(context, app.packageName, contact.name)
+        ) {
+            return OpenConversationResult.Opened
+        }
+        // Messenger: no reliable chat handoff — open the app only (no a11y name search).
+        if (ActionApps.isMessengerContactSearchDropped(pkg)) {
+            return if (launchLauncherActivity(app.packageName)) {
+                OpenConversationResult.Opened
+            } else {
+                OpenConversationResult.Failed
+            }
+        }
         val name = contact.name.trim()
+        if (name.isNotBlank() && phone.isBlank() && email.isBlank() && !isMailApp(pkg)) {
+            return if (launchLauncherActivity(app.packageName)) {
+                OpenConversationResult.Opened
+            } else {
+                OpenConversationResult.Failed
+            }
+        }
         if (name.isNotBlank() && !isMailApp(pkg)) {
-            MessengerSearchBridge.begin(context, app.packageName, name)
-            return true
+            return when (MessengerSearchBridge.begin(context, app.packageName, name)) {
+                MessengerSearchBridge.BeginResult.Automating -> OpenConversationResult.Automating
+                MessengerSearchBridge.BeginResult.AssistedClipboard -> OpenConversationResult.AssistedClipboard
+                MessengerSearchBridge.BeginResult.Failed -> OpenConversationResult.Failed
+            }
         }
-        if (ReusedBrowser.openIfEnabled(context, app.packageName)) return true
+        if (ReusedBrowser.openIfEnabled(context, app.packageName)) return OpenConversationResult.Opened
         if (SocialInbox.hasInbox(app.packageName)) {
-            return SocialInbox.open(context, app.packageName) is InboxOpenResult.Opened
+            return if (SocialInbox.open(context, app.packageName) is InboxOpenResult.Opened) {
+                OpenConversationResult.Opened
+            } else {
+                OpenConversationResult.Failed
+            }
         }
-        return launchLauncherActivity(app.packageName)
+        return if (launchLauncherActivity(app.packageName)) {
+            OpenConversationResult.Opened
+        } else {
+            OpenConversationResult.Failed
+        }
     }
 
     fun openComposer(app: InstalledActionApp): PostResult =
@@ -557,25 +598,86 @@ class IntentExecutor(
         fromCode: String?,
         toCode: String?,
     ) {
-        // Prefer ACTION_SEND — VIEW URLs often open Translate without the query text.
-        if (bodyNonEmpty(text) && shareTextToPackage(packageName, text, fromCode, toCode)) return
-
-        val uriBuilder = Uri.parse("https://translate.google.com/").buildUpon()
-        fromCode?.takeUnless { it.equals("auto", ignoreCase = true) }
-            ?.let { uriBuilder.appendQueryParameter("sl", it) }
-        toCode?.let { uriBuilder.appendQueryParameter("tl", it) }
-        if (bodyNonEmpty(text)) {
-            uriBuilder.appendQueryParameter("text", text)
-            uriBuilder.appendQueryParameter("op", "translate")
+        if (!bodyNonEmpty(text)) {
+            launchPackage(packageName)
+            return
         }
-        val view = Intent(Intent.ACTION_VIEW, uriBuilder.build()).setPackage(packageName)
-        if (startIfResolvable(view)) return
+        val from = fromCode?.takeUnless { it.equals("auto", ignoreCase = true) } ?: "auto"
+        val to = toCode ?: "en"
+        // The app only reads the words from /m/translate. The hash URL opens an empty box.
+        val mobile = Uri.parse(AppSearch.translateUrl(text, from, to))
+        val view = Intent(Intent.ACTION_VIEW, mobile)
+            .setPackage(packageName)
+            .addCategory(Intent.CATEGORY_DEFAULT)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        if (startIfResolvableInPackage(view, packageName)) return
+        val scheme = Uri.parse("googletranslate://open").buildUpon()
+            .appendQueryParameter("text", text)
+            .appendQueryParameter("sl", from)
+            .appendQueryParameter("tl", to)
+            .build()
+        val deep = Intent(Intent.ACTION_VIEW, scheme)
+            .setPackage(packageName)
+            .addCategory(Intent.CATEGORY_DEFAULT)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        if (startIfResolvableInPackage(deep, packageName)) return
+        if (sendToTranslate(packageName, text, fromCode, toCode)) return
+        copyPlainText(text)
+        launchPackage(packageName)
+    }
 
-        if (bodyNonEmpty(text)) {
-            copyPlainText(text)
-            launchPackage(packageName)
-        } else {
-            launchPackage(packageName)
+    /** Share into Translate's main screen. PROCESS_TEXT opens the tap bubble and drops the words. */
+    private fun sendToTranslate(
+        packageName: String,
+        text: String,
+        fromCode: String?,
+        toCode: String?,
+    ): Boolean {
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .setPackage(packageName)
+            .setComponent(ComponentName(packageName, "com.google.android.apps.translate.TranslateActivity"))
+            .putExtra(Intent.EXTRA_TEXT, text)
+            .putExtra("key_text_input", text)
+            .putExtra("key_text_output", "")
+            .putExtra("key_suggest_translation", "")
+        fromCode?.takeUnless { it.equals("auto", ignoreCase = true) }?.let { code ->
+            send.putExtra("key_language_from", code)
+            send.putExtra("from", code)
+        }
+        toCode?.let { code ->
+            send.putExtra("key_language_to", code)
+            send.putExtra("to", code)
+        }
+        return startIfResolvableInPackage(send, packageName)
+    }
+
+    /**
+     * Green or blue search that stays in the app.
+     * Unexported activities (Calendar's search screen) are not started: they throw,
+     * and the website fallback is a web page.
+     */
+    private fun openKnownAppSearch(packageName: String, query: String): Boolean {
+        val pkg = packageName.lowercase()
+        if (query.isNotBlank() && pkg.contains("google") && pkg.contains("translate")) {
+            openGoogleTranslate(packageName, query, null, null)
+            return true
+        }
+        val handoff = (
+            if (query.isBlank()) AppSearch.blue(packageName) else AppSearch.green(packageName, query)
+            ) ?: return false
+        return when (handoff.kind) {
+            AppSearch.Kind.VIEW -> startViewInPackage(packageName, handoff.url)
+            AppSearch.Kind.SEARCH -> startPackageSearch(Intent.ACTION_SEARCH, packageName, query)
+            AppSearch.Kind.WEB_SEARCH -> startPackageSearch(Intent.ACTION_WEB_SEARCH, packageName, query)
+            AppSearch.Kind.GMS_SEARCH -> {
+                val gms = Intent("com.google.android.gms.actions.SEARCH_ACTION")
+                    .setPackage(packageName)
+                    .addCategory(Intent.CATEGORY_DEFAULT)
+                    .putExtra(android.app.SearchManager.QUERY, query)
+                    .putExtra("query", query)
+                startIfResolvableInPackage(gms, packageName)
+            }
         }
     }
 
@@ -681,32 +783,39 @@ class IntentExecutor(
             return
         }
         val pkg = app.packageName
-        // Prefer SEND — deep-link VIEW often opens empty chats.
+        val agent = AiAgents.forPackage(pkg)
+        // SEND and process-text put the words in the chat. A website VIEW often
+        // opens the app and drops the query, so it comes after the text handoff.
         if (shareTextToPackage(pkg, text, fromCode = null, toCode = null)) return
-
-        val deepLinks = when {
-            pkg.contains("openai") || pkg.contains("chatgpt") -> listOf(
-                Uri.parse("https://chatgpt.com/?q=${Uri.encode(text)}"),
-                Uri.parse("https://chat.openai.com/?q=${Uri.encode(text)}"),
-            )
-            pkg.contains("bard") || pkg.contains("gemini") -> listOf(
-                Uri.parse("https://gemini.google.com/app?q=${Uri.encode(text)}"),
-            )
-            pkg.contains("perplexity") -> listOf(
-                Uri.parse("https://www.perplexity.ai/search?q=${Uri.encode(text)}"),
-            )
-            pkg.contains("claude") || pkg.contains("anthropic") -> listOf(
-                Uri.parse("https://claude.ai/new?q=${Uri.encode(text)}"),
-            )
-            pkg.contains("copilot") || pkg == "com.microsoft.bing" -> listOf(
-                Uri.parse("https://copilot.microsoft.com/?q=${Uri.encode(text)}"),
-            )
-            else -> emptyList()
+        val process = Intent(Intent.ACTION_PROCESS_TEXT)
+            .setType("text/plain")
+            .setPackage(pkg)
+            .putExtra(Intent.EXTRA_PROCESS_TEXT, text)
+            .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true)
+        if (startIfResolvableInPackage(process, pkg)) return
+        if (agent != null) {
+            val ask = Intent(Intent.ACTION_VIEW, Uri.parse(AiAgents.askUrl(agent, text))).setPackage(pkg)
+            if (startIfResolvableInPackage(ask, pkg)) return
         }
+        val deepLinks = buildList {
+            when {
+                pkg.contains("openai") || pkg.contains("chatgpt") -> {
+                    add(Uri.parse("https://chatgpt.com/?q=${Uri.encode(text)}"))
+                    add(Uri.parse("https://chat.openai.com/?q=${Uri.encode(text)}"))
+                }
+                pkg.contains("bard") || pkg.contains("gemini") ->
+                    add(Uri.parse("https://gemini.google.com/app?q=${Uri.encode(text)}"))
+                pkg.contains("perplexity") ->
+                    add(Uri.parse("https://www.perplexity.ai/?q=${Uri.encode(text)}"))
+                pkg.contains("claude") || pkg.contains("anthropic") ->
+                    add(Uri.parse("https://claude.ai/new?q=${Uri.encode(text)}"))
+                pkg.contains("grok") ->
+                    add(Uri.parse("https://grok.com/?q=${Uri.encode(text)}"))
+            }
+        }.distinct()
         for (uri in deepLinks) {
             val view = Intent(Intent.ACTION_VIEW, uri).setPackage(pkg)
-            if (startIfResolvable(view)) return
-            if (startIfResolvable(Intent(Intent.ACTION_VIEW, uri))) return
+            if (startIfResolvableInPackage(view, pkg)) return
         }
         val search = Intent(Intent.ACTION_SEARCH)
             .setPackage(pkg)
@@ -723,7 +832,7 @@ class IntentExecutor(
         if (beginMillis != null) intent.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, beginMillis)
         if (endMillis != null) intent.putExtra(CalendarContract.EXTRA_EVENT_END_TIME, endMillis)
         if (!startIfResolvable(intent)) {
-            start(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR))
+            openCalendar()
         }
     }
 
@@ -807,6 +916,7 @@ class IntentExecutor(
             } else {
                 context.startActivity(intent)
             }
+            MadApp.instance.deferLauncherToBack()
             true
         }.getOrDefault(false)
     }
@@ -845,15 +955,27 @@ class IntentExecutor(
     fun uninstallApp(packageName: String) {
         if (packageName.isBlank()) error("No package")
         val data = Uri.fromParts("package", packageName, null)
-        // ACTION_UNINSTALL_PACKAGE shows the system confirmation; requires REQUEST_DELETE_PACKAGES.
+        // Stay in front. Moving the launcher back reveals the app that was
+        // under the button, and the same tap opens it.
         @Suppress("DEPRECATION")
         val uninstall = Intent(Intent.ACTION_UNINSTALL_PACKAGE).setData(data)
-        if (startIfResolvable(uninstall)) return
-        val delete = Intent(Intent.ACTION_DELETE).setData(data)
-        if (startIfResolvable(delete)) return
-        // Last resort: app details where the user can uninstall manually.
-        if (startIfResolvable(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, data))) return
+        if (startOnTop(uninstall)) return
+        if (startOnTop(Intent(Intent.ACTION_DELETE).setData(data))) return
+        if (startOnTop(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, data))) return
         error("No uninstaller available")
+    }
+
+    private fun startOnTop(intent: Intent): Boolean {
+        if (intent.resolveActivity(context.packageManager) == null) return false
+        val activity = runCatching { MadApp.instance.foregroundActivity }.getOrNull()
+        return runCatching {
+            if (activity != null && !activity.isFinishing) {
+                activity.startActivity(intent)
+            } else {
+                context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            true
+        }.getOrDefault(false)
     }
 
     fun launchPackage(packageName: String) {
@@ -944,13 +1066,13 @@ class IntentExecutor(
         if (launchCategory(Intent.CATEGORY_APP_CALENDAR)) return
         val view = Intent(Intent.ACTION_VIEW)
             .setData(Uri.parse("content://com.android.calendar/time/${System.currentTimeMillis()}"))
-        if (launchFirst(packagesFor(view))) return
+        if (launchFirst(packagesFor(view).sortedBy { OfficialApps.rank(it) })) return
         if (launchFirst(
                 listOf(
                     "com.google.android.calendar",
-                    "com.xiaomi.calendar",
                     "com.android.calendar",
                     "com.samsung.android.calendar",
+                    "com.xiaomi.calendar",
                 ),
             )
         ) return
@@ -958,40 +1080,19 @@ class IntentExecutor(
     }
 
     fun openWeather() {
-        // MIUI Weather (com.miui.weather2) crashes on this HyperOS build for main + location
-        // flows — skip it and prefer other weather apps, then a browser forecast.
-        val preferred = listOf(
-            "com.google.android.apps.weather",
-            "com.samsung.android.weather",
-            "com.huawei.android.totemweather",
-            "com.sec.android.daemonapp",
-            "com.accuweather.android",
-            "com.weather.Weather",
-        )
-        if (launchLauncherPackages(preferred)) return
-        val discovered = discoverWeatherPackages().filterNot { WeatherLaunchGuard.isBlocked(it) }
-        if (launchLauncherPackages(discovered)) return
-        openWeatherInBrowser()
-    }
-
-    private fun openWeatherInBrowser() {
-        val coords = runCatching {
-            com.madlauncher.data.DevicePlaceFinder.coordinates(context)
-        }.getOrNull()
-        val uri = if (coords != null) {
-            val (lat, lon) = coords
-            Uri.parse(
-                "https://www.google.com/search?q=${Uri.encode("weather")}&near=${Uri.encode("$lat,$lon")}",
-            )
-        } else {
-            Uri.parse("https://www.google.com/search?q=${Uri.encode("weather")}")
-        }
-        start(Intent(Intent.ACTION_VIEW, uri))
+        if (launchLauncherActivity("com.google.android.apps.weather")) return
+        // Google's forecast page before a phone-maker weather app.
+        val coords = runCatching { com.madlauncher.data.WeatherFetcher.cachedPlace(context) }.getOrNull()
+            ?: runCatching { com.madlauncher.data.DevicePlaceFinder.coordinates(context) }.getOrNull()
+        val query = com.madlauncher.data.googleWeatherQuery(coords?.first, coords?.second)
+        start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=${Uri.encode(query)}")))
     }
 
     private fun launchCategory(category: String): Boolean {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(category)
-        return launchLauncherPackages(packagesFor(intent))
+        val ranked = packagesFor(intent, matchAll = true)
+            .sortedWith(compareBy({ OfficialApps.rank(it) }, { it }))
+        return launchLauncherPackages(ranked)
     }
 
     private fun launchFirst(packages: Iterable<String>): Boolean = launchLauncherPackages(packages)
@@ -1005,44 +1106,24 @@ class IntentExecutor(
         return false
     }
 
-    private fun packagesFor(intent: Intent): List<String> {
+    private fun packagesFor(intent: Intent, matchAll: Boolean = false): List<String> {
         val pm = context.packageManager
-        val flags = PackageManager.MATCH_DEFAULT_ONLY
-        val resolved = runCatching { pm.resolveActivity(intent, flags)?.activityInfo?.packageName }.getOrNull()
+        val queryFlags = if (matchAll) PackageManager.MATCH_ALL else PackageManager.MATCH_DEFAULT_ONLY
+        val resolved = runCatching {
+            pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        }.getOrNull()
         val queried = runCatching {
-            pm.queryIntentActivities(intent, flags).mapNotNull { it.activityInfo?.packageName }
+            val list = if (Build.VERSION.SDK_INT >= 33) {
+                pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(queryFlags.toLong()))
+            } else {
+                pm.queryIntentActivities(intent, queryFlags)
+            }
+            list.mapNotNull { it.activityInfo?.packageName }
         }.getOrDefault(emptyList())
         return buildList {
             if (!resolved.isNullOrBlank()) add(resolved)
             queried.forEach { if (it !in this) add(it) }
         }
-    }
-
-    private fun discoverWeatherPackages(): List<String> {
-        val pm = context.packageManager
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = runCatching { pm.queryIntentActivities(launcher, PackageManager.MATCH_ALL) }
-            .getOrDefault(emptyList())
-        val tokens = listOf(
-            "weather", "wetter", "meteo", "pogoda", "天気", "날씨", "погода", "hava", "clima",
-        )
-        val blocked = listOf(
-            "googlequicksearchbox", "chrome", "browser", "firefox", "opera",
-            "samsung.android.sbrowser", "miui.browser", "duckduckgo",
-        )
-        data class Hit(val pkg: String, val score: Int)
-        val hits = mutableListOf<Hit>()
-        for (ri in apps) {
-            val pkg = ri.activityInfo?.packageName ?: continue
-            val pkgLower = pkg.lowercase()
-            if (blocked.any { pkgLower.contains(it) }) continue
-            val label = runCatching { ri.loadLabel(pm).toString() }.getOrDefault("").lowercase()
-            val pkgHit = tokens.any { pkgLower.contains(it) }
-            val labelHit = tokens.any { label.contains(it) }
-            if (!pkgHit && !labelHit) continue
-            hits += Hit(pkg, if (pkgHit) 2 else 1)
-        }
-        return hits.sortedByDescending { it.score }.map { it.pkg }.distinct()
     }
 
     /**
@@ -1093,18 +1174,30 @@ class IntentExecutor(
         packageName: String,
         query: String,
         urls: List<String>,
-        assisted: Boolean = false,
+        @Suppress("UNUSED_PARAMETER") assisted: Boolean = false,
         searchComponent: ComponentName? = null,
     ): SearchInAppResult {
         val q = query.trim()
-        if (q.isEmpty()) return SearchInAppResult.Failed
+        if (q.isEmpty()) return openEmptySearch(packageName)
+        if (openKnownAppSearch(packageName, q)) return SearchInAppResult.OpenedSearchIntent
         val linkList = urls.map { it.trim() }.filter { it.isNotBlank() }.distinct()
 
+        // A language edition has to open that edition. Generic in-app search ignores it.
+        val languageUrl = linkList.firstOrNull()
+        if (languageUrl != null && LanguageHandoff.open(context, packageName, q, languageUrl)) {
+            return SearchInAppResult.OpenedDeepLink
+        }
+        // English Wikipedia stays on the app's search screen. Other editions are handled above.
+        if (packageName == "org.wikipedia" && openWikipediaSearch(q)) {
+            return SearchInAppResult.OpenedSearchIntent
+        }
         if (searchComponent != null && startComponentSearch(searchComponent, q)) {
             return SearchInAppResult.OpenedSearchIntent
         }
         // 1) Prefer curated / alternate deeplinks inside the target package.
-        for (url in linkList) {
+        // Prefer non-http schemes first (instagram:// …) — https often fails setPackage.
+        val orderedLinks = linkList.sortedBy { if (it.startsWith("http")) 1 else 0 }
+        for (url in orderedLinks) {
             if (startViewInPackage(packageName, url)) return SearchInAppResult.OpenedDeepLink
         }
         // 2) Package-scoped SEARCH / WEB_SEARCH only if the resolved activity is in that package.
@@ -1118,20 +1211,30 @@ class IntentExecutor(
         if (startPackageSearch(Intent.ACTION_WEB_SEARCH, packageName, q)) {
             return SearchInAppResult.OpenedSearchIntent
         }
-        // 3) Deeplink without package (last chance — may open browser).
-        for (url in linkList) {
-            if (startIfResolvable(Intent(Intent.ACTION_VIEW, Uri.parse(url)))) {
-                return SearchInAppResult.OpenedDeepLink
-            }
+        // A bare https view leaves the app when it does not own the link. Open the app instead.
+        // Calendar's search screen is not exported, and its site is a web page. Do not pretend.
+        if (packageName.equals("com.google.android.calendar", ignoreCase = true)) {
+            return SearchInAppResult.Failed
         }
-        // 4) Multi-step apps (Instagram, Discord, …): copy query and open the app.
-        if (assisted || linkList.isEmpty()) {
-            copyQuery(q)
-            if (launchPackageSafe(packageName)) return SearchInAppResult.AssistedClipboard
-        } else {
-            // Still assist when deeplink/"SEARCH" both failed to land a useful UI.
-            copyQuery(q)
-            if (launchPackageSafe(packageName)) return SearchInAppResult.AssistedClipboard
+        copyQuery(q)
+        if (launchPackageSafe(packageName)) return SearchInAppResult.AssistedClipboard
+        return SearchInAppResult.Failed
+    }
+
+    /** Open [url] only when the activity belongs to [packageName]. */
+    fun openInPackage(packageName: String, url: String): Boolean = startViewInPackage(packageName, url)
+
+    /** Blue check: open the in-app search screen. Opening the app itself is not a search. */
+    private fun openEmptySearch(packageName: String): SearchInAppResult {
+        if (openKnownAppSearch(packageName, "")) return SearchInAppResult.OpenedSearchIntent
+        val targets = (
+            EmptySearchLinks.urls(packageName) +
+                SocialSearch.emptyTargets(packageName)
+            ).distinct()
+        val inApp = targets.filterNot { it.startsWith("http") }
+        val web = targets.filter { it.startsWith("http") }
+        for (url in inApp + web) {
+            if (startViewInPackage(packageName, url)) return SearchInAppResult.OpenedDeepLink
         }
         return SearchInAppResult.Failed
     }
@@ -1141,14 +1244,46 @@ class IntentExecutor(
         return searchInApp(packageName, query, listOfNotNull(url.takeIf { it.isNotBlank() }))
     }
 
+    /**
+     * The WhatsApp bang is a send link. Action Box search types into WhatsApp's own search.
+     */
+    fun openBangInWhatsApp(packageName: String, query: String): SearchInAppResult {
+        val q = query.trim()
+        if (q.isEmpty()) return SearchInAppResult.Failed
+        return when (MessengerSearchBridge.begin(context, packageName, q)) {
+            MessengerSearchBridge.BeginResult.Automating -> SearchInAppResult.OpenedSearchIntent
+            MessengerSearchBridge.BeginResult.AssistedClipboard -> SearchInAppResult.AssistedClipboard
+            MessengerSearchBridge.BeginResult.Failed -> SearchInAppResult.Failed
+        }
+    }
+
     private fun copyQuery(query: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
             ?: return
         cm.setPrimaryClip(android.content.ClipData.newPlainText("MAD search", query))
     }
 
+    /** Wikipedia's exported search screen. PROCESS_TEXT + text/plain fills the query. */
+    private fun openWikipediaSearch(query: String): Boolean {
+        val intent = Intent(Intent.ACTION_PROCESS_TEXT)
+            .setComponent(ComponentName("org.wikipedia", "org.wikipedia.search.SearchActivity"))
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_PROCESS_TEXT, query)
+            .putExtra("query", query)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     private fun startViewInPackage(packageName: String, url: String): Boolean {
-        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(packageName)
+        val view = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .setPackage(packageName)
+            .addCategory(Intent.CATEGORY_DEFAULT)
+        if (url.startsWith("http://") || url.startsWith("https://")) {
+            view.addCategory(Intent.CATEGORY_BROWSABLE)
+        }
         return startIfResolvableInPackage(view, packageName)
     }
 
@@ -1165,7 +1300,9 @@ class IntentExecutor(
     private fun startPackageSearch(action: String, packageName: String, query: String): Boolean {
         val intent = Intent(action)
             .setPackage(packageName)
+            .addCategory(Intent.CATEGORY_DEFAULT)
             .putExtra(android.app.SearchManager.QUERY, query)
+            .putExtra("query", query)
         return startIfResolvableInPackage(intent, packageName)
     }
 

@@ -20,14 +20,13 @@ import java.io.File
  * Share the public MAD APK. Only for distributor builds
  * ([BuildConfig.SHOW_APK_SHARE] — requires local MAD_REPO_TOKEN, not baked into public APKs).
  *
- * The GitHub raw URL in [DEFAULT_DOWNLOAD_URL] is private — it only works when signed in.
- * Send the APK file instead: this downloads `releases/MAD-launcher-latest.apk` (public build,
- * no token) with the distributor token and shares that file.
+ * The GitHub raw URL in [DEFAULT_DOWNLOAD_URL] is the open-source repo. Anyone can open it.
+ * Send APK shares the package installed on this phone, so the file matches this version.
  */
 object MadApkShare {
     const val RELEASE_APK_PATH = "releases/MAD-launcher-latest.apk"
 
-    /** Default raw GitHub path for the latest public APK in-repo. Private unless signed in. */
+    /** Default raw GitHub path for the latest APK in the public repo. */
     const val DEFAULT_DOWNLOAD_URL =
         "https://github.com/madx131/MadLauncher/raw/main/releases/MAD-launcher-latest.apk"
 
@@ -48,14 +47,13 @@ object MadApkShare {
 
     suspend fun preparePublicApk(context: Context): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
+            val src = File(context.applicationInfo.sourceDir)
+            if (!src.isFile || src.length() < 50_000L) error("Installed APK is missing")
             val dir = File(context.cacheDir, "share").apply { mkdirs() }
-            val dest = File(dir, "MAD-launcher-latest.apk")
-            val bytes = RepoContents.getBinaryFile(context, RELEASE_APK_PATH, readTimeoutMs = 120_000)
-                .getOrElse { err -> error(err.message ?: "Download failed") }
-            if (bytes.size < 50_000 || bytes[0] != 'P'.code.toByte() || bytes[1] != 'K'.code.toByte()) {
-                error("Downloaded file is not an APK")
+            val dest = File(dir, "MAD-${BuildConfig.VERSION_NAME}.apk")
+            src.inputStream().use { input ->
+                dest.outputStream().use { output -> input.copyTo(output) }
             }
-            dest.writeBytes(bytes)
             dest
         }
     }

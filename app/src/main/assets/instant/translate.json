@@ -2,7 +2,7 @@
   "id": "translate",
   "name": "Translator",
   "enabled": true,
-  "offline": true,
+  "offline": false,
   "answerType": "translate",
-  "examples": ["/t hello", "/t from english to spanish good morning"]
+  "examples": ["/t hello", "/t from english to spanish good morning", "!gt hello"]
 }

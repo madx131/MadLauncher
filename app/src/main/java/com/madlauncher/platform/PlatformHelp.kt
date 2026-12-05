@@ -20,20 +20,9 @@ object PlatformHelp {
         PlatformFeature.QS_TOGGLE_SYNC -> "Quick Settings toggles"
         PlatformFeature.NAV_SHORTCUT_OVERLAY -> "Nav bar shortcuts"
         PlatformFeature.SYSTEM_SHADE_EXPAND -> "Open system notification shade"
-        PlatformFeature.ACTIONBOX_RECIPIENT_HISTORY -> "Action Box recent recipients"
-        PlatformFeature.ACTIONBOX_WHATSAPP_CALL -> "WhatsApp calls (# / *)"
-        PlatformFeature.ACTIONBOX_PHONE_CALL -> "Phone calls (# / *)"
-        PlatformFeature.ACTIONBOX_OTT_CALL -> "Other app calls (Messenger, Telegram…)"
-        PlatformFeature.ACTIONBOX_SOCIAL_POST -> "Social posts (:)"
-        PlatformFeature.ACTIONBOX_META_SOCIAL -> "Facebook / Instagram posts (:)"
-        PlatformFeature.ACTIONBOX_MESSAGING -> "Messages (@)"
-        PlatformFeature.ACTIONBOX_CONTACT_LOOKUP -> "Contact lookup (& / @)"
-        PlatformFeature.ACTIONBOX_AI -> "Ask AI (?)"
-        PlatformFeature.ACTIONBOX_TRANSLATE -> "Translate (/t)"
-        PlatformFeature.ACTIONBOX_NOTES -> "Notes (/n)"
-        PlatformFeature.ACTIONBOX_NAV -> "Navigation (nav)"
-        PlatformFeature.ACTIONBOX_SOCIAL_DM -> "Social DMs in apps (@)"
-        PlatformFeature.ACTIONBOX_TRUTH_POST -> "Social posts in apps (space)"
+        PlatformFeature.SHORTCUT_MESSAGE -> "Message a person"
+        PlatformFeature.SHORTCUT_PHONE_CALL -> "Phone call"
+        PlatformFeature.SHORTCUT_OTHER_CALL -> "Calls in other apps"
     }
 
     fun statusLabel(status: FeatureStatus): String = when (status) {
@@ -75,75 +64,20 @@ object PlatformHelp {
                 else -> "Nav shortcuts need accessibility enabled and battery exemption."
             }
             PlatformFeature.SYSTEM_SHADE_EXPAND -> "Opening the stock shade from MAD may be limited on some OEM skins."
-            PlatformFeature.ACTIONBOX_RECIPIENT_HISTORY ->
-                "Recent people in @ / # / * come from notification history and phone contacts — not full in-app chat lists. Notification access must be on."
-            PlatformFeature.ACTIONBOX_WHATSAPP_CALL ->
-                "WhatsApp calls use synced phone contacts (voip MIME). Allow Contacts in Permissions & setup. Accessibility is only a fallback when a number isn't on the contact card."
-            PlatformFeature.ACTIONBOX_PHONE_CALL ->
-                "Phone calls need a dialer app. Install or enable Phone / Contacts dialer to use # and * for cellular calls."
-            PlatformFeature.ACTIONBOX_OTT_CALL ->
-                "Messenger, Telegram, Signal, Instagram, Discord, and similar apps have no reliable public call API on Android. " +
-                    "MAD only supports Phone and WhatsApp for # and *. Open those apps directly to call there."
-            PlatformFeature.ACTIONBOX_SOCIAL_POST ->
-                "Space posts into social apps do not open inside those apps. They are listed under Current software limitations. Chats that already open in the app stay there until you turn that app on under Open in browser."
-            PlatformFeature.ACTIONBOX_SOCIAL_DM -> when (status) {
-                FeatureStatus.DEGRADED ->
-                    "Opening messages inside those apps still does not work. Apps turned on under Experimental → Open in browser use the website, and they share one browser tab."
-                else ->
-                    "Opening messages inside X, Instagram, LinkedIn, TikTok, Reddit, Truth Social, Threads, Bluesky, Mastodon, Tumblr, Discord, Pinterest, Weibo, and VK does not work. Turn on each app under Settings → Experimental → Open in browser. Messenger searches inside the app."
-            }
-            PlatformFeature.ACTIONBOX_TRUTH_POST -> when (status) {
-                FeatureStatus.DEGRADED ->
-                    "Those apps still do not accept Space posts. Each app turned on under Experimental → Open in browser uses the website. They share one browser tab."
-                else ->
-                    "Space posts into X, LinkedIn, Reddit, Truth Social, Instagram, Threads, TikTok, Discord, Bluesky, Mastodon, Tumblr, Pinterest, Weibo, and VK do not work in the apps. Turn on each app under Settings → Experimental → Open in browser."
-            }
-            PlatformFeature.ACTIONBOX_META_SOCIAL -> when (status) {
-                FeatureStatus.DEGRADED ->
-                    "Instagram and Threads still block posts from other apps. Turn each one on under Experimental → Open in browser to use the website. They share one browser tab. Facebook's site only offers the app."
-                else ->
-                    "Instagram and Threads block posts from other apps. Turn each one on under Settings → Experimental → Open in browser. Facebook's site only offers the app."
-            }
-            PlatformFeature.ACTIONBOX_MESSAGING ->
-                "@ picks an app and a contact, then opens that chat ready to type. Nothing is sent until you tap Send in the app. Recents need notification access."
-            PlatformFeature.ACTIONBOX_CONTACT_LOOKUP ->
-                "Contact pickers work best with Contacts permission. Without it, MAD falls back to recent notification people and typed numbers."
-            PlatformFeature.ACTIONBOX_AI ->
-                "AI apps rarely accept deep-link prompts. Type ? then your question — MAD shares or copies it into the app."
-            PlatformFeature.ACTIONBOX_TRANSLATE ->
-                "/t and !tr open the translate site with your text. A translator app is optional — pick one if you want the app instead."
-            PlatformFeature.ACTIONBOX_NOTES ->
-                "Install a notes app to use /n. MAD clears the Action Box then opens notes with your text when possible."
-            PlatformFeature.ACTIONBOX_NAV ->
-                "Install Maps, Waze, or another navigation app to use the nav command."
+            PlatformFeature.SHORTCUT_MESSAGE ->
+                "Allow Contacts in Permissions & setup so a shortcut can pick a person. The shortcut opens the chat. Nothing is sent until you tap Send in the app."
+            PlatformFeature.SHORTCUT_PHONE_CALL ->
+                "A phone shortcut opens the Phone app with the number. Install or enable Phone."
+            PlatformFeature.SHORTCUT_OTHER_CALL ->
+                "WhatsApp, Messenger, Telegram, and similar apps have no public call API. A message shortcut can still open the chat when the app allows it. Open the app itself to place a call there."
         }
     }
 
     private fun notInstalledExplanation(feature: PlatformFeature): String = when (feature) {
-        PlatformFeature.ACTIONBOX_SOCIAL_POST ->
-            "No social apps on this phone (X, Facebook, Instagram, LinkedIn, Reddit, and similar). ! shows them after you install one — MAD is fine."
-        PlatformFeature.ACTIONBOX_META_SOCIAL ->
-            "Facebook and Instagram aren't installed. ! for those apps appears after you install them."
-        PlatformFeature.ACTIONBOX_WHATSAPP_CALL ->
-            "WhatsApp isn't installed. # and * for WhatsApp appear after you install it."
-        PlatformFeature.ACTIONBOX_PHONE_CALL ->
-            "No Phone / dialer app on this device. # and * for cellular calls need one."
-        PlatformFeature.ACTIONBOX_MESSAGING ->
-            "No messaging or email apps installed. @ appears after you install one (Messages, WhatsApp, Gmail…)."
-        PlatformFeature.ACTIONBOX_CONTACT_LOOKUP ->
-            "No contacts, messaging, or phone apps to look people up from."
-        PlatformFeature.ACTIONBOX_AI ->
-            "No AI apps installed (ChatGPT, Gemini, Claude…). ? appears after you install one."
-        PlatformFeature.ACTIONBOX_TRANSLATE ->
-            "/t and !tr open the translate site. Install a translator app if you want that instead."
-        PlatformFeature.ACTIONBOX_NOTES ->
-            "No notes app installed. /n appears after you install one."
-        PlatformFeature.ACTIONBOX_NAV ->
-            "No maps app installed. nav appears after you install Maps or Waze."
-        PlatformFeature.ACTIONBOX_SOCIAL_DM ->
-            "Opening social DMs inside the apps does not work yet."
-        PlatformFeature.ACTIONBOX_TRUTH_POST ->
-            "Space posts into those social apps do not work yet."
+        PlatformFeature.SHORTCUT_PHONE_CALL ->
+            "No Phone app on this device. A phone shortcut needs one."
+        PlatformFeature.SHORTCUT_MESSAGE ->
+            "No messaging or email apps installed. A message shortcut appears after you install one (Messages, WhatsApp, Gmail)."
         else ->
             "This isn't on the phone. MAD only lists it after the app is installed."
     }
@@ -173,49 +107,14 @@ object PlatformHelp {
             }
             PlatformFeature.QS_MIRROR, PlatformFeature.QS_TOGGLE_SYNC -> Unit
             PlatformFeature.SYSTEM_SHADE_EXPAND -> Unit
-            PlatformFeature.ACTIONBOX_RECIPIENT_HISTORY -> {
-                steps += PlatformFixStep(
-                    "Notification access",
-                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
-                )
-            }
-            PlatformFeature.ACTIONBOX_WHATSAPP_CALL -> {
-                steps += PlatformFixStep(
-                    "Contacts",
-                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
-                )
-                steps += PlatformFixStep(
-                    "Accessibility",
-                    PermissionChecker.accessibilitySettings(context),
-                )
-            }
-            PlatformFeature.ACTIONBOX_PHONE_CALL -> Unit
-            PlatformFeature.ACTIONBOX_OTT_CALL -> Unit
-            PlatformFeature.ACTIONBOX_META_SOCIAL -> Unit
-            PlatformFeature.ACTIONBOX_SOCIAL_POST -> {
-                steps += PlatformFixStep(
-                    "Accessibility",
-                    PermissionChecker.accessibilitySettings(context),
-                )
-            }
-            PlatformFeature.ACTIONBOX_MESSAGING,
-            PlatformFeature.ACTIONBOX_CONTACT_LOOKUP,
-            -> {
-                steps += PlatformFixStep(
-                    "Notification access",
-                    Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
-                )
+            PlatformFeature.SHORTCUT_MESSAGE -> {
                 steps += PlatformFixStep(
                     "Contacts",
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
                 )
             }
-            PlatformFeature.ACTIONBOX_AI,
-            PlatformFeature.ACTIONBOX_TRANSLATE,
-            PlatformFeature.ACTIONBOX_NOTES,
-            PlatformFeature.ACTIONBOX_NAV,
-            PlatformFeature.ACTIONBOX_SOCIAL_DM,
-            PlatformFeature.ACTIONBOX_TRUTH_POST,
+            PlatformFeature.SHORTCUT_PHONE_CALL,
+            PlatformFeature.SHORTCUT_OTHER_CALL,
             -> Unit
         }
 

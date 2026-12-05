@@ -231,6 +231,9 @@ class MadAccessibilityService : AccessibilityService() {
                 event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED
             ) {
                 RecentsIngest.noteForeground(pkg, packageName)
+                if (className.contains("Recents", ignoreCase = true)) {
+                    SystemOverviewDismiss.logWindows(this)
+                }
             }
 
             maybeScheduleOttCallTap(pkg)
@@ -850,19 +853,17 @@ class MadAccessibilityService : AccessibilityService() {
 
             if (overlayButtons.containsKey(slot.kind)) return@forEach
 
-            val (icon, bg, label, panel) = shortcutVisuals(slot.kind)
+            val face = shortcutFace(slot.kind)
 
             val view = addCornerButton(
 
                 if (slot.placement == NavShortcutPlacement.NAV_LEFT) Gravity.BOTTOM or Gravity.START else Gravity.BOTTOM or Gravity.END,
 
-                icon,
+                slot,
 
-                bg,
+                slot.title.ifBlank { face.label },
 
-                label,
-
-            ) { openLauncher(panel) }
+            ) { launchLive(slot.kind) }
 
             if (view != null) {
 
@@ -880,65 +881,25 @@ class MadAccessibilityService : AccessibilityService() {
 
 
 
-    private data class Quad(val icon: Int, val bg: Int, val label: String, val panel: String)
+    private data class ShortcutFace(val label: String, val panel: String)
 
-
-
-    private fun shortcutVisuals(kind: NavShortcutKind): Quad {
-
+    private fun shortcutFace(kind: NavShortcutKind): ShortcutFace {
         val experimental = NavShortcutBridge.settings.experimentalMadWindows
-
         return when (kind) {
-
-            NavShortcutKind.NOTIFICATIONS -> Quad(
-
-                R.drawable.ic_bell,
-
-                R.drawable.bg_overlay_bell,
-
+            NavShortcutKind.NOTIFICATIONS -> ShortcutFace(
                 if (experimental) "Messages" else "Notifications",
-
                 "notifications",
-
             )
-
-            NavShortcutKind.QUICK_SETTINGS -> Quad(
-
-                R.drawable.ic_gear,
-
-                R.drawable.bg_overlay_gear,
-
-                "Quick settings",
-
-                "quicksettings",
-
-            )
-
-            NavShortcutKind.SYSTEM_APPS -> Quad(
-
-                R.drawable.ic_monitor,
-
-                R.drawable.bg_overlay_monitor,
-
-                "System and apps",
-
-                "systemnotifs",
-
-            )
-
+            NavShortcutKind.QUICK_SETTINGS -> ShortcutFace("Quick settings", "quicksettings")
+            NavShortcutKind.SYSTEM_APPS -> ShortcutFace("System and apps", "systemnotifs")
         }
-
     }
-
-
 
     private fun addCornerButton(
 
         gravity: Int,
 
-        icon: Int,
-
-        background: Int,
+        slot: com.madlauncher.data.NavShortcutSlot,
 
         label: String,
 
@@ -949,8 +910,6 @@ class MadAccessibilityService : AccessibilityService() {
         val density = resources.displayMetrics.density
 
         val size = (40 * density).toInt()
-
-        val inset = (10 * density).toInt()
 
         val host = FrameLayout(this).apply {
 
@@ -968,17 +927,11 @@ class MadAccessibilityService : AccessibilityService() {
 
         val image = ImageView(this).apply {
 
-            setImageResource(icon)
-
-            setBackgroundResource(background)
-
-            setPadding(inset, inset, inset, inset)
-
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
-
             isClickable = false
 
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+
+            com.madlauncher.systemui.NavButtonChrome.apply(this, slot)
 
         }
 
@@ -1003,6 +956,14 @@ class MadAccessibilityService : AccessibilityService() {
     }
 
 
+
+    private fun launchLive(kind: NavShortcutKind) {
+        val live = NavShortcutPlacements.navSlots(NavShortcutBridge.settings.navShortcutSlots)
+            .firstOrNull { it.kind == kind }
+            ?: NavShortcutBridge.settings.navShortcutSlots.firstOrNull { it.kind == kind }
+            ?: return
+        com.madlauncher.systemui.NavShortcutActions.launch(this, live)
+    }
 
     private fun layoutButtons() {
 
@@ -1030,6 +991,14 @@ class MadAccessibilityService : AccessibilityService() {
 
             val ok = runCatching {
 
+                (view as? android.view.ViewGroup)?.getChildAt(0)?.let { child ->
+                    if (child is android.widget.ImageView) {
+                        com.madlauncher.systemui.NavButtonChrome.apply(child, slot)
+                    }
+                }
+
+                view.setOnClickListener { launchLive(slot.kind) }
+                view.contentDescription = slot.title.ifBlank { shortcutFace(slot.kind).label }
                 overlayWm.updateViewLayout(view, navButtonParams(gravity))
 
                 true
@@ -1288,23 +1257,32 @@ class MadAccessibilityService : AccessibilityService() {
 
         slots.forEach { slot ->
 
-            if (shadeButtons.containsKey(slot.kind)) return@forEach
+            val existing = shadeButtons[slot.kind]
 
-            val (icon, bg, label, panel) = shortcutVisuals(slot.kind)
+            if (existing != null) {
+                existing.setOnClickListener { launchLive(slot.kind) }
+                existing.contentDescription = slot.title.ifBlank { shortcutFace(slot.kind).label }
+                (existing as? android.view.ViewGroup)?.getChildAt(0)?.let { child ->
+                    if (child is ImageView) {
+                        com.madlauncher.systemui.NavButtonChrome.apply(child, slot)
+                    }
+                }
+                return@forEach
+            }
+
+            val face = shortcutFace(slot.kind)
 
             val size = (40 * density).toInt()
 
-            val inset = (8 * density).toInt()
-
             val button = FrameLayout(this).apply {
 
-                contentDescription = label
+                contentDescription = slot.title.ifBlank { face.label }
 
                 isClickable = true
 
                 isFocusable = true
 
-                setOnClickListener { openLauncher(panel) }
+                setOnClickListener { launchLive(slot.kind) }
 
             }
 
@@ -1312,15 +1290,9 @@ class MadAccessibilityService : AccessibilityService() {
 
                 ImageView(this).apply {
 
-                    setImageResource(icon)
-
-                    setBackgroundResource(bg)
-
-                    setPadding(inset, inset, inset, inset)
-
-                    scaleType = ImageView.ScaleType.CENTER_INSIDE
-
                     isClickable = false
+
+                    com.madlauncher.systemui.NavButtonChrome.apply(this, slot)
 
                 },
 
@@ -1445,6 +1417,10 @@ class MadAccessibilityService : AccessibilityService() {
     }
 
 
+
+    fun dismissOverviewApps(labels: List<String>, clearAll: Boolean) {
+        SystemOverviewDismiss.start(labels, clearAll)
+    }
 
     companion object {
 

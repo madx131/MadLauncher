@@ -16,3 +16,9 @@ val NordOrange = Color(0xFFD08770)
 val NordRed = Color(0xFFBF616A)
 val NordPurple = Color(0xFFB48EAD)
 val NordBlue = Color(0xFF5E81AC)
+
+/** The A and the exclamation mark on the logo. */
+val MadOrange = Color(0xFFF85800)
+
+/** The purple glow beside the wordmark. */
+val MadPurple = Color(0xFF7C3AED)

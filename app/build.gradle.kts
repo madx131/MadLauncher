@@ -12,8 +12,13 @@ android {
         applicationId = "com.madlauncher"
         minSdk = 26
         targetSdk = 35
-        versionCode = 328
-        versionName = "0.9.131.2"
+        versionCode = 539
+        versionName = "0.9.217.9"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Phone ABIs only — drop emulator x86 translate/native fat from the APK.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
         val publicApk = (findProperty("MAD_PUBLIC_APK") as? String)?.equals("true", ignoreCase = true) == true
         val repoToken = if (publicApk) {
             ""
@@ -64,11 +69,19 @@ android {
             isDefault = true
             applicationId = "com.madlauncher"
             buildConfigField("boolean", "ACTION_BOX_APP", "false")
+            buildConfigField("boolean", "MAD_TOOLS_APP", "false")
         }
         create("actionbox") {
             dimension = "product"
             applicationId = "com.madlauncher.actionbox"
             buildConfigField("boolean", "ACTION_BOX_APP", "true")
+            buildConfigField("boolean", "MAD_TOOLS_APP", "false")
+        }
+        create("madtools") {
+            dimension = "product"
+            applicationId = "com.madlauncher.madtools"
+            buildConfigField("boolean", "ACTION_BOX_APP", "false")
+            buildConfigField("boolean", "MAD_TOOLS_APP", "true")
         }
     }
 
@@ -131,8 +144,94 @@ tasks.register<Copy>("syncLangPacks") {
     onlyIf { rootProject.file("Lang").isDirectory }
 }
 
+tasks.register("syncAndroidLang") {
+    val langDir = rootProject.file("Lang")
+    val stringsFile = file("src/main/res/values/strings.xml")
+    val targets = mapOf(
+        "heb.json" to file("src/main/res/values-he/strings.xml"),
+        "rus.json" to file("src/main/res/values-ru/strings.xml"),
+    )
+    inputs.file(stringsFile)
+    targets.forEach { (json, out) ->
+        inputs.file(File(langDir, json))
+        outputs.file(out)
+    }
+    onlyIf { langDir.isDirectory }
+    doLast {
+        val english = linkedMapOf<String, String>()
+        val nameRe = Regex("""<string name="([^"]+)">""")
+        var openName: String? = null
+        val buf = StringBuilder()
+        stringsFile.readLines().forEach { line ->
+            val pending = openName
+            if (pending == null) {
+                val match = nameRe.find(line) ?: return@forEach
+                val close = line.indexOf("</string>")
+                if (close >= 0) {
+                    val start = line.indexOf('>', line.indexOf(match.value)) + 1
+                    english[match.groupValues[1]] = line.substring(start, close)
+                } else {
+                    openName = match.groupValues[1]
+                    buf.append(line.substring(line.indexOf('>') + 1))
+                }
+            } else if (line.contains("</string>")) {
+                val close = line.indexOf("</string>")
+                buf.append('\n').append(line.substring(0, close))
+                english[pending] = buf.toString()
+                buf.clear()
+                openName = null
+            } else {
+                buf.append('\n').append(line)
+            }
+        }
+        fun placeholders(text: String): List<String> {
+            val decoded = text
+                .replace("\\'", "'")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+                .replace("&quot;", "\"")
+                .replace("&apos;", "'")
+            return Regex("""%(?:\d+\$)?[a-zA-Z]|%%""").findAll(decoded).map { it.value }.toList()
+        }
+        fun xmlText(text: String): String = buildString {
+            val source = text.replace("\r\n", "\n")
+            if (source.startsWith("@") || source.startsWith("?")) append('\\')
+            source.forEach { ch ->
+                when (ch) {
+                    '&' -> append("&amp;")
+                    '<' -> append("&lt;")
+                    '\'' -> append("\\'")
+                    '\n' -> append("\\n")
+                    else -> append(ch)
+                }
+            }
+        }
+        val slurper = groovy.json.JsonSlurper()
+        targets.forEach target@{ (jsonName, out) ->
+            val jsonFile = File(langDir, jsonName)
+            if (!jsonFile.isFile) return@target
+            @Suppress("UNCHECKED_CAST")
+            val pack = slurper.parse(jsonFile) as Map<String, Any?>
+            out.parentFile.mkdirs()
+            out.writeText(buildString {
+                append("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<resources>\n")
+                english.forEach string@{ (name, en) ->
+                    val translated = pack[name] as? String ?: return@string
+                    if (translated.isBlank()) return@string
+                    if (placeholders(en) != placeholders(translated)) return@string
+                    append("    <string name=\"").append(name).append("\">")
+                    append(xmlText(translated))
+                    append("</string>\n")
+                }
+                append("</resources>\n")
+            })
+        }
+    }
+}
+
 tasks.named("preBuild") {
-    dependsOn("syncLangPacks")
+    dependsOn("syncLangPacks", "syncAndroidLang")
 }
 
 fun archiveVersionedApk(product: String, apk: File) {
@@ -179,6 +278,13 @@ android.applicationVariants.configureEach {
             }
             assembleProvider.configure { finalizedBy(archive) }
         }
+        "madtoolsDebug" -> {
+            val archive = tasks.register("archiveMadtoolsDebugApk") {
+                dependsOn(pack)
+                doLast { archiveVersionedApk("MADTools", apkFile) }
+            }
+            assembleProvider.configure { finalizedBy(archive) }
+        }
     }
 }
 
@@ -198,12 +304,14 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.foundation:foundation")
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("com.google.mlkit:translate:17.0.3")
-    implementation("com.google.mlkit:language-id:17.0.6")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+    // Translate uses !gt / LiveRates web + Translate apps — no on-device ML Kit (~60MB .so).
     implementation("com.google.zxing:core:3.5.3")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
@@ -30,13 +32,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private enum class PressOutcome { Tap, LongPress, Cancel }
 
-/** Pickup delay — short enough to drag, long enough not to steal taps. */
-private const val IconPickupTimeoutMs = 180L
+/** How long a still finger waits before the icon menu, and how far it must move to drag. */
+data class IconPressPolicy(
+    val menuDelayMs: Long = 0L,
+    val dragSlopPx: Float = 0f,
+    val dragEnabled: Boolean = true,
+)
 
-/** Extra still-hold after pickup before release opens the icon shortcut menu. */
-internal const val IconMenuExtraHoldMs = 420L
+val LocalIconPressPolicy = compositionLocalOf { IconPressPolicy() }
 
-/** Wallpaper menu waits at least this long so an icon pickup (180ms) can win first. */
+/** Wallpaper menu waits at least this long so an icon long-press can win first. */
 internal const val PageContextMenuMinTimeoutMs = 550L
 
 internal fun pageContextMenuTimeoutMs(systemLongPressMs: Long): Long =
@@ -45,15 +50,14 @@ internal fun pageContextMenuTimeoutMs(systemLongPressMs: Long): Long =
 /** A real drag should cancel the wallpaper menu; stock touch slop is too tight on empty pages. */
 internal fun pageContextMenuSlopPx(touchSlop: Float): Float = touchSlop * 2.5f
 
-/** Movement after pickup that counts as a drag (Compose `drag()` waits for full slop and misses this). */
-internal fun iconDragDetectSlopPx(touchSlop: Float): Float = (touchSlop * 0.45f).coerceAtLeast(4f)
-
-/** Shortcut menu: still finger AND held long enough after pickup. Any drag cancels the menu. */
-internal fun openAppMenuOnHoldRelease(
-    dragMoved: Boolean,
-    heldStillMs: Long,
-    menuDelayMs: Long = IconMenuExtraHoldMs,
-): Boolean = !dragMoved && heldStillMs >= menuDelayMs
+/**
+ * Drag starts only after the menu is open and the finger travels past this.
+ * A saved distance wins. Otherwise 2.5× touch slop, and at least [floorPx] (about 24dp).
+ */
+internal fun iconMenuDragSlopPx(touchSlop: Float, configuredPx: Float, floorPx: Float): Float {
+    if (configuredPx > 0f) return configuredPx
+    return maxOf(touchSlop * 2.5f, floorPx)
+}
 
 /**
  * Long-press / tap / drag that cooperates with scrollables (LazyColumn, HorizontalPager).
@@ -65,10 +69,21 @@ fun Modifier.appLongPress(
     coordinates: LayoutCoordinates?,
     onPositioned: (LayoutCoordinates) -> Unit,
     onTap: () -> Unit,
+    onMenu: () -> Unit,
     onHoldStart: () -> Unit,
     onMove: (x: Float, y: Float, moved: Boolean) -> Unit,
     onHoldEnd: () -> Unit,
+    allowDrag: Boolean = true,
 ): Modifier = composed {
+    val policy = LocalIconPressPolicy.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val onTapState = rememberUpdatedState(onTap)
+    val onMenuState = rememberUpdatedState(onMenu)
+    val onHoldStartState = rememberUpdatedState(onHoldStart)
+    val onMoveState = rememberUpdatedState(onMove)
+    val onHoldEndState = rememberUpdatedState(onHoldEnd)
+    val allowDragState = rememberUpdatedState(allowDrag && policy.dragEnabled)
     // Keep a live coords handle inside pointerInput — the [coordinates] arg alone goes stale.
     var liveCoords by remember { mutableStateOf(coordinates) }
     Modifier
@@ -76,12 +91,14 @@ fun Modifier.appLongPress(
             liveCoords = it
             onPositioned(it)
         }
-        .pointerInput(key) {
+        .pointerInput(key, policy) {
+            val menuDelay = policy.menuDelayMs.takeIf { it > 0L } ?: viewConfiguration.longPressTimeoutMillis
+            val floor = with(density) { 24.dp.toPx() }
+            val dragSlop = iconMenuDragSlopPx(viewConfiguration.touchSlop, policy.dragSlopPx, floor)
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val slop = viewConfiguration.touchSlop
-                val pickupMs = minOf(viewConfiguration.longPressTimeoutMillis, IconPickupTimeoutMs)
-                val outcome = withTimeoutOrNull(pickupMs) {
+                val outcome = withTimeoutOrNull(menuDelay) {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Main)
                         val change = event.changes.firstOrNull { it.id == down.id }
@@ -100,45 +117,41 @@ fun Modifier.appLongPress(
                 } ?: PressOutcome.LongPress
 
                 when (outcome) {
-                    PressOutcome.Tap -> onTap()
+                    PressOutcome.Tap -> onTapState.value()
                     PressOutcome.Cancel -> Unit
                     PressOutcome.LongPress -> {
-                        var holdStarted = false
-                        try {
-                            currentEvent.changes.forEach { if (it.id == down.id) it.consume() }
-                            onHoldStart()
-                            holdStarted = true
-                            val origin = down.position
-                            var moved = false
-                            fun windowPos(local: Offset): Offset {
-                                val coords = liveCoords
-                                return if (coords != null && coords.isAttached) {
-                                    coords.localToWindow(local)
-                                } else {
-                                    local
-                                }
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        onMenuState.value()
+                        currentEvent.changes.forEach { if (it.id == down.id) it.consume() }
+                        val origin = down.position
+                        var dragging = false
+                        fun windowPos(local: Offset): Offset {
+                            val coords = liveCoords
+                            return if (coords != null && coords.isAttached) {
+                                coords.localToWindow(local)
+                            } else {
+                                local
                             }
-                            onMove(windowPos(origin).x, windowPos(origin).y, false)
-                            val dragSlop = iconDragDetectSlopPx(slop)
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Main)
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                val win = windowPos(change.position)
-                                if (!moved &&
-                                    hypot(
-                                        (change.position.x - origin.x).toDouble(),
-                                        (change.position.y - origin.y).toDouble(),
-                                    ) > dragSlop
-                                ) {
-                                    moved = true
-                                }
-                                onMove(win.x, win.y, moved)
-                                change.consume()
-                            }
-                        } finally {
-                            if (holdStarted) onHoldEnd()
                         }
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val dist = hypot(
+                                (change.position.x - origin.x).toDouble(),
+                                (change.position.y - origin.y).toDouble(),
+                            )
+                            val win = windowPos(change.position)
+                            if (!dragging && dist > dragSlop && allowDragState.value) {
+                                dragging = true
+                                onHoldStartState.value()
+                                onMoveState.value(win.x, win.y, true)
+                            } else if (dragging) {
+                                onMoveState.value(win.x, win.y, true)
+                            }
+                            change.consume()
+                        }
+                        if (dragging) onHoldEndState.value()
                     }
                 }
             }
@@ -426,7 +439,7 @@ fun Modifier.dropAimTile(
     aiming: Boolean,
     hovered: Boolean,
     color: Color,
-    shape: RoundedCornerShape = RoundedCornerShape(14.dp),
+    shape: androidx.compose.ui.graphics.Shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
 ): Modifier {
     if (!aiming) return this
     return this

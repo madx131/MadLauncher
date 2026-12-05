@@ -55,6 +55,7 @@ import com.madlauncher.data.FloatingConv
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.ui.theme.LocalMadTheme
 import kotlin.math.roundToInt
+import com.madlauncher.ui.theme.lookCorner
 
 @Composable
 fun FloatingNotifWidget(vm: LauncherViewModel, conv: FloatingConv) {
@@ -118,10 +119,10 @@ fun FloatingNotifWidget(vm: LauncherViewModel, conv: FloatingConv) {
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
             .width(with(density) { w.toDp() })
             .height(with(density) { h.toDp() })
-            .shadow(18.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
+            .shadow(18.dp, lookCorner())
+            .clip(lookCorner())
             .background(LocalMadTheme.current.colors.card.copy(alpha = 0.97f))
-            .border(1.dp, latest.accent.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+            .border(1.dp, latest.accent.copy(alpha = 0.45f), lookCorner()),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(latest.accent))
@@ -144,9 +145,9 @@ fun FloatingNotifWidget(vm: LauncherViewModel, conv: FloatingConv) {
                 Box(
                     modifier = Modifier
                         .size(30.dp)
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(lookCorner())
                         .background(latest.accent.copy(alpha = 0.18f))
-                        .border(1.dp, latest.accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp)),
+                        .border(1.dp, latest.accent.copy(alpha = 0.4f), lookCorner()),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(latest.appName.take(1), color = latest.accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -202,8 +203,8 @@ fun FloatingNotifWidget(vm: LauncherViewModel, conv: FloatingConv) {
             Row(
                 modifier = Modifier
                     .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .border(1.dp, latest.accent.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                    .clip(lookCorner())
+                    .border(1.dp, latest.accent.copy(alpha = 0.4f), lookCorner())
                     .background(LocalMadTheme.current.colors.bg.copy(alpha = 0.65f))
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,

@@ -1,0 +1,241 @@
+{
+  "saved": "2026-11-15",
+  "note": "Archived Action Box typed commands. Removed from ActionBox Settings and from Current software limitations. Kept here for future ideas. Language packs with the same words also live in Lang/heb.commands.json and Lang/rus.commands.json.",
+  "howItWorked": {
+    "space": "A word then Space ran that command on the first app in its ActionBox Settings list. Drag order was the order. The system default was labeled and was not pinned first.",
+    "enter": "Enter opened the app. Space ran the extra (search, post, message, call).",
+    "symbolsWereFilters": "Typing the symbol listed that kind of app. Tap opened the app. Long-press did the Space addon. Symbol then Space used the first app in that list.",
+    "bang": "! always opened the website in the browser. !x did not search inside X."
+  },
+  "symbols": [
+    { "symbol": "@", "kind": "Chat", "lists": "Messaging and email apps" },
+    { "symbol": "#", "kind": "Call", "lists": "Calling apps" },
+    { "symbol": ":", "kind": "Social", "lists": "Social apps" },
+    { "symbol": "*", "kind": "Video", "lists": "Video-call apps" },
+    { "symbol": "?", "kind": "Ai", "lists": "AI apps" },
+    { "symbol": "&", "kind": "Contact", "lists": "Contact lookup, then message or call" }
+  ],
+  "commands": [
+    {
+      "id": "Chat",
+      "label": "msg  Message",
+      "words": ["txt", "text", "msg", "message", "mail", "email", "send"],
+      "symbol": "@",
+      "did": "Pick a messaging or email app, then a contact. WhatsApp, Telegram, and SMS pick a person. Nothing is sent until Send inside the app."
+    },
+    {
+      "id": "Social",
+      "label": "post  Social",
+      "words": ["post", "social"],
+      "symbol": ":",
+      "did": "Open a composer. Confirmed post app was X. Other social apps were listed but in-app posts usually failed."
+    },
+    {
+      "id": "Call",
+      "label": "call  Call",
+      "words": ["dial", "call", "phone"],
+      "symbol": "#",
+      "did": "Call with the first calling app, then a recent conversation. Phone and WhatsApp were the ones that worked."
+    },
+    {
+      "id": "Video",
+      "label": "video  Video call",
+      "words": ["vid", "video"],
+      "symbol": "*",
+      "did": "Video call with the first video app, then a recent conversation."
+    },
+    {
+      "id": "Ai",
+      "label": "ai  Ask AI",
+      "words": ["ai", "ask ai"],
+      "symbol": "?",
+      "did": "Pick an AI app and share or copy the question. Most AI apps do not accept a deep-link prompt."
+    },
+    {
+      "id": "Contact",
+      "label": "contact  Contact",
+      "words": ["contact"],
+      "symbol": "&",
+      "did": "Find a person, then message or call."
+    },
+    {
+      "id": "Nav",
+      "label": "go  Go",
+      "words": ["go"],
+      "slash": "/g",
+      "did": "Pick a maps app, then a place. Enter starts the trip. waze then Space finds a place without navigating."
+    },
+    {
+      "id": "Notes",
+      "label": "note  Notes",
+      "words": ["note", "notes"],
+      "slash": "/n",
+      "did": "Pick a notes app, then the note text."
+    },
+    {
+      "id": "Translate",
+      "label": "trans  Translate",
+      "words": ["trans", "translate"],
+      "slash": "/t",
+      "did": "Open the translate site with the text. A translator app was optional."
+    },
+    {
+      "id": "Games",
+      "label": "games  Games",
+      "words": ["games"],
+      "did": "List installed games. Space opened the list. A later install was added without asking."
+    },
+    {
+      "id": "AddContact",
+      "label": "add contact",
+      "words": ["/a", "add contact"],
+      "did": "Space, then a name and number. Skipped caller-ID apps such as Eyecon."
+    },
+    {
+      "id": "Reminder",
+      "label": "remind  Reminder",
+      "words": ["/r", "remind", "reminder"],
+      "did": "Space, then the text. Examples: remind milk in 20 min, pickup at 8pm."
+    },
+    {
+      "id": "Schedule",
+      "label": "schedule  Event",
+      "words": ["/c", "schedule", "event"],
+      "did": "Space, then an event."
+    },
+    {
+      "id": "Sticky",
+      "label": "sticky  Sticky",
+      "words": ["/s", "stk", "stick", "sticky", "sitcky"],
+      "did": "Stays in MAD. A sticky note, no other app."
+    },
+    {
+      "id": "Help",
+      "label": "help  Help",
+      "words": ["/h", "help"],
+      "did": "Opened the help menu. The four-card How it works tour was removed earlier."
+    },
+    {
+      "id": "UpdateApps",
+      "label": "update  Update",
+      "words": ["update", "updates", "update apps", "/u"],
+      "did": "Opens GetApps or Play Store on the updates list. The user taps Update all."
+    },
+    {
+      "id": "SystemSettings",
+      "label": "ss  System settings",
+      "words": ["/ss", "ss"],
+      "did": "Opens Android settings."
+    },
+    {
+      "id": "LauncherSettings",
+      "label": "ls  Launcher settings",
+      "words": ["/ls", "ls"],
+      "did": "Opens launcher settings."
+    },
+    {
+      "id": "ActionBoxSettings",
+      "label": "abs  ActionBox Settings",
+      "words": ["/abs", "abs"],
+      "did": "Opens ActionBox Settings."
+    },
+    {
+      "id": "Calc",
+      "label": "calc",
+      "words": ["calc", "calculate", "calculator"],
+      "did": "Calculator words. Not an app-list command. Instant answers cover 2+2 when that module is on."
+    }
+  ],
+  "hebrew": {
+    "Chat": ["הודעה", "מסרון", "מייל", "שלח"],
+    "Social": ["פרסם", "פוסט"],
+    "Call": ["חייג", "התקשר"],
+    "Video": ["וידאו"],
+    "Translate": ["תרגם"],
+    "Notes": ["פתק"],
+    "Nav": ["נווט"],
+    "Sticky": ["פתקית"],
+    "Help": ["עזרה"],
+    "Contact": ["איש קשר"],
+    "AddContact": ["הוסף איש קשר"],
+    "UpdateApps": ["עדכן", "עדכונים"],
+    "Reminder": ["תזכורת"],
+    "Schedule": ["אירוע"],
+    "Ai": ["שאל"],
+    "Calc": ["חשב", "מחשבון"],
+    "SystemSettings": ["הגדרות"],
+    "LauncherSettings": ["הגדרות משגר"],
+    "ActionBoxSettings": ["הגדרות תיבה"]
+  },
+  "russian": {
+    "Chat": ["сообщение", "смс", "почта"],
+    "Social": ["пост", "опубликовать"],
+    "Call": ["позвони", "звонок"],
+    "Video": ["видео"],
+    "Translate": ["переведи"],
+    "Notes": ["заметка"],
+    "Nav": ["маршрут"],
+    "Sticky": ["стикер"],
+    "Help": ["помощь"],
+    "Contact": ["контакт"],
+    "AddContact": ["добавить контакт"],
+    "UpdateApps": ["обнови", "обновления"],
+    "Reminder": ["напомни"],
+    "Schedule": ["событие"],
+    "Ai": ["спроси"],
+    "Calc": ["посчитай", "калькулятор"],
+    "SystemSettings": ["настройки"],
+    "LauncherSettings": ["настройки лаунчера"],
+    "ActionBoxSettings": ["настройки окна"]
+  },
+  "shortNames": [
+    { "id": "gmail", "words": ["gm", "gmail"], "addon": "SEARCH" },
+    { "id": "maps", "words": ["maps", "gmaps"], "addon": "NAV" },
+    { "id": "waze", "words": ["waze"], "addon": "NAV" },
+    { "id": "youtube", "words": ["yt", "youtube"], "addon": "SEARCH" },
+    { "id": "ytmusic", "words": ["ytm", "ytmusic"], "addon": "SEARCH" },
+    { "id": "libretube", "words": ["lt", "libretube"], "addon": "SEARCH" },
+    { "id": "vlc", "words": ["vlc"], "addon": "SEARCH" },
+    { "id": "photos", "words": ["photos", "gp"], "addon": "SEARCH" },
+    { "id": "drive", "words": ["drive", "gdrive"], "addon": "SEARCH" },
+    { "id": "calendar", "words": ["cal", "calendar"], "addon": "SCHEDULE" },
+    { "id": "chrome", "words": ["chrome", "chr"], "addon": "SEARCH" },
+    { "id": "play", "words": ["play", "playstore"], "addon": "SEARCH" },
+    { "id": "contacts", "words": ["contacts"], "addon": "CONTACTS" },
+    { "id": "messages", "words": ["sms", "messages"], "addon": "CHAT" },
+    { "id": "phone", "words": ["phone", "dialer"], "addon": "CALL" },
+    { "id": "clock", "words": ["clock", "alarm"], "addon": "REMINDER" },
+    { "id": "files", "words": ["files", "explorer"], "addon": "SEARCH" },
+    { "id": "keep", "words": ["keep", "notepad"], "addon": "NOTE" },
+    { "id": "camera", "words": ["cam", "camera"], "addon": "OPEN" },
+    { "id": "gemini", "words": ["gemini", "bard"], "addon": "AI" },
+    { "id": "weather", "words": ["weather"], "addon": "OPEN" },
+    { "id": "calculator", "words": ["calc", "calculate", "calculator"], "addon": "CALC" },
+    { "id": "translate", "words": ["translate"], "addon": "TRANSLATE" },
+    { "id": "spotify", "words": ["sp", "spotify"], "addon": "SEARCH" },
+    { "id": "whatsapp", "words": ["wa", "whatsapp"], "addon": "CHAT" },
+    { "id": "instagram", "words": ["ig", "insta", "instagram"], "addon": "POST" },
+    { "id": "netflix", "words": ["netflix", "nflx"], "addon": "SEARCH" },
+    { "id": "bing", "words": ["bing"], "addon": "SEARCH" },
+    { "id": "temu", "words": ["temu"], "addon": "SEARCH" },
+    { "id": "iherb", "words": ["iherb"], "addon": "SEARCH" },
+    { "id": "steam", "words": ["steam"], "addon": "SEARCH" },
+    { "id": "grok", "words": ["grok"], "addon": "AI" },
+    { "id": "discord", "words": ["discord", "dc"], "addon": "CHAT" },
+    { "id": "reddit", "words": ["reddit", "rd"], "addon": "POST" },
+    { "id": "facebook", "words": ["fb", "facebook"], "addon": "POST" },
+    { "id": "telegram", "words": ["tg", "telegram"], "addon": "CHAT" },
+    { "id": "tiktok", "words": ["tiktok"], "addon": "POST" },
+    { "id": "chatgpt", "words": ["gpt", "chatgpt"], "addon": "AI" },
+    { "id": "amazon", "words": ["amazon", "amzn"], "addon": "SEARCH" },
+    { "id": "snapchat", "words": ["snap", "snapchat"], "addon": "POST" },
+    { "id": "x", "words": ["x", "twitter"], "addon": "POST" },
+    { "id": "threads", "words": ["threads"], "addon": "POST" },
+    { "id": "linkedin", "words": ["li", "linkedin"], "addon": "POST" },
+    { "id": "truth", "words": ["truth"], "addon": "POST" },
+    { "id": "bluesky", "words": ["bsky", "bluesky"], "addon": "POST" },
+    { "id": "twitch", "words": ["twitch"], "addon": "SEARCH" }
+  ],
+  "confirmedInAppSearch": ["X", "YouTube", "YouTube Music", "LibreTube", "VLC", "Spotify", "Play Store", "Maps"],
+  "hidden": "Typing 'do a barrel roll' spun the pill 360 degrees."
+}

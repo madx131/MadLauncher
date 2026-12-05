@@ -2,6 +2,7 @@ package com.madlauncher.action
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -21,14 +22,52 @@ data class InstalledActionApp(
     val icon: Drawable?,
 )
 
-enum class ActionAppKind { Messaging, Email, Social, Nav, Ai, Notes, Translator, VoiceCall, VideoCall, Contacts }
+enum class ActionAppKind { Messaging, Email, Social, Nav, Ai, Notes, Translator, VoiceCall, VideoCall, Contacts, Game }
 
 class ActionApps(private val context: Context) {
+    data class PackageFact(val category: Int, val game: Boolean)
+
     private val pm: PackageManager get() = context.packageManager
     private val discoveredCache = HashMap<ActionAppKind, List<InstalledActionApp>>()
+    private val scanLock = Any()
+    @Volatile private var scanGeneration = 0
+    private var packageFacts: Map<String, PackageFact>? = null
+    private var launcherLabels: List<LauncherLabel>? = null
+    private val queryCache = HashMap<String, List<android.content.pm.ResolveInfo>>()
+
+    private data class LauncherLabel(val packageName: String, val label: String)
 
     fun invalidate() {
+        scanGeneration++
+        synchronized(scanLock) {
+            packageFacts = null
+            launcherLabels = null
+            queryCache.clear()
+        }
         synchronized(discoveredCache) { discoveredCache.clear() }
+    }
+
+    /** Already-built store categories, if [packageFacts] has run. */
+    fun peekPackageFacts(): Map<String, PackageFact>? = synchronized(scanLock) { packageFacts }
+
+    /** One [PackageManager.getInstalledApplications] for every later category lookup. */
+    fun packageFacts(): Map<String, PackageFact> {
+        synchronized(scanLock) { packageFacts?.let { return it } }
+        val gen = scanGeneration
+        val built = loadPackageFacts()
+        synchronized(scanLock) {
+            if (scanGeneration == gen) packageFacts = built
+            return packageFacts ?: built
+        }
+    }
+
+    /** Fill every command list once. Call after [invalidate] on a background thread. */
+    fun warm() {
+        packageFacts()
+        launcherLabels()
+        for (kind in ActionAppKind.entries) {
+            installed(kind)
+        }
     }
 
     val messaging = listOf(
@@ -118,12 +157,21 @@ class ActionApps(private val context: Context) {
 
     fun installed(kind: ActionAppKind, filter: String = ""): List<InstalledActionApp> {
         val f = filter.trim().lowercase()
-        val unfiltered = synchronized(discoveredCache) { discoveredCache[kind] }
-            ?: runCatching { computeInstalled(kind) }.getOrElse { emptyList() }.also { list ->
-                synchronized(discoveredCache) { discoveredCache[kind] = list }
+        synchronized(discoveredCache) { discoveredCache[kind] }?.let { return filterInstalled(it, f) }
+        val gen = scanGeneration
+        val computed = runCatching { computeInstalled(kind) }.getOrElse { emptyList() }
+        val stored = synchronized(discoveredCache) {
+            if (scanGeneration == gen) {
+                discoveredCache.putIfAbsent(kind, computed)
             }
-        return if (f.isEmpty()) unfiltered
-        else unfiltered.filter { it.name.lowercase().contains(f) || it.packageName.lowercase().contains(f) }
+            discoveredCache[kind] ?: computed
+        }
+        return filterInstalled(stored, f)
+    }
+
+    private fun filterInstalled(list: List<InstalledActionApp>, filter: String): List<InstalledActionApp> {
+        if (filter.isEmpty()) return list
+        return list.filter { it.name.lowercase().contains(filter) || it.packageName.lowercase().contains(filter) }
     }
 
     private fun computeInstalled(kind: ActionAppKind): List<InstalledActionApp> {
@@ -138,6 +186,7 @@ class ActionApps(private val context: Context) {
             ActionAppKind.Contacts -> contacts
             ActionAppKind.VoiceCall -> emptyList()
             ActionAppKind.VideoCall -> emptyList()
+            ActionAppKind.Game -> emptyList()
         }
         if (kind == ActionAppKind.VoiceCall) {
             return CallAppRegistry.discover(context, CallAppMode.Voice, "", installed(ActionAppKind.Messaging))
@@ -205,6 +254,9 @@ class ActionApps(private val context: Context) {
             }
             else -> Unit
         }
+        if (kind != ActionAppKind.VoiceCall && kind != ActionAppKind.VideoCall) {
+            mergePlacedLaunchers(fromCatalog, kind)
+        }
         return fromCatalog
     }
 
@@ -253,9 +305,7 @@ class ActionApps(private val context: Context) {
     ) {
         val seen = into.map { it.packageName }.toMutableSet()
         for (intent in extraIntents) {
-            val resolves = runCatching {
-                pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            }.getOrDefault(emptyList())
+            val resolves = queryActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
             for (ri in resolves) {
                 val pkg = ri.activityInfo?.packageName ?: continue
                 if (pkg == context.packageName || pkg == "android") continue
@@ -272,6 +322,83 @@ class ActionApps(private val context: Context) {
                 )
             }
         }
+    }
+
+    /** Launcher apps whose store category or name belongs in this command, even with no share intent. */
+    private fun mergePlacedLaunchers(into: MutableList<InstalledActionApp>, kind: ActionAppKind) {
+        val seen = into.map { it.packageName }.toMutableSet()
+        val facts = packageFacts()
+        for (place in launcherLabels()) {
+            if (place.packageName == context.packageName || place.packageName == "android") continue
+            if (!seen.add(place.packageName)) continue
+            val fact = facts[place.packageName]
+            val category = fact?.category ?: ApplicationInfo.CATEGORY_UNDEFINED
+            val game = fact?.game == true
+            if (kind !in placedKinds(place.label, place.packageName, category, game)) continue
+            into.add(
+                InstalledActionApp(
+                    name = place.label,
+                    packageName = place.packageName,
+                    color = Color(0xFF81A1C1),
+                    icon = runCatching { pm.getApplicationIcon(place.packageName) }.getOrNull(),
+                ),
+            )
+        }
+    }
+
+    private fun loadPackageFacts(): Map<String, PackageFact> {
+        val infos = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledApplications(0)
+            }
+        }.getOrDefault(emptyList())
+        return infos.associate { info ->
+            info.packageName to PackageFact(
+                category = info.category,
+                game = (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0,
+            )
+        }
+    }
+
+    /** One launcher query shared by every command kind. */
+    private fun launcherLabels(): List<LauncherLabel> {
+        synchronized(scanLock) { launcherLabels?.let { return it } }
+        val gen = scanGeneration
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolves = queryActivities(launcher, PackageManager.MATCH_ALL)
+        val seen = HashSet<String>()
+        val built = ArrayList<LauncherLabel>()
+        for (ri in resolves) {
+            val pkg = ri.activityInfo?.packageName ?: continue
+            if (!seen.add(pkg)) continue
+            val label = ri.loadLabel(pm)?.toString()?.ifBlank { pkg } ?: pkg
+            built += LauncherLabel(pkg, label)
+        }
+        synchronized(scanLock) {
+            if (scanGeneration == gen) launcherLabels = built
+            return launcherLabels ?: built
+        }
+    }
+
+    private fun queryActivities(intent: Intent, flags: Int): List<android.content.pm.ResolveInfo> {
+        val key = "${intent.action}|${intent.type}|${intent.dataString}|${intent.`package`}|$flags"
+        synchronized(scanLock) { queryCache[key]?.let { return it } }
+        val gen = scanGeneration
+        val result = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(flags.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentActivities(intent, flags)
+            }
+        }.getOrDefault(emptyList())
+        synchronized(scanLock) {
+            if (scanGeneration == gen) queryCache[key] = result
+        }
+        return result
     }
 
     private fun mergeCustomBrowserApps(into: MutableList<InstalledActionApp>) {
@@ -306,9 +433,7 @@ class ActionApps(private val context: Context) {
         intent: Intent,
     ) {
         val seen = into.map { it.packageName }.toMutableSet()
-        val resolves = runCatching {
-            pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-        }.getOrDefault(emptyList())
+        val resolves = queryActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         for (ri in resolves) {
             val pkg = ri.activityInfo?.packageName ?: continue
             if (pkg == context.packageName || pkg == "android") continue
@@ -406,6 +531,75 @@ class ActionApps(private val context: Context) {
             val label = name.lowercase()
             val pkg = packageName.lowercase()
             return navHints.any { label.contains(it) || pkg.contains(it) }
+        }
+
+        /**
+         * Where an installed app belongs. Store category covers maps and social.
+         * The name still decides AI, mail, notes, and chat, including Copilot.
+         */
+        fun placedKinds(
+            name: String,
+            packageName: String,
+            storeCategory: Int,
+            game: Boolean = false,
+        ): Set<ActionAppKind> {
+            val kinds = mutableSetOf<ActionAppKind>()
+            if (looksLikeMessaging(name, packageName) || MessagingSearch.isMessaging(packageName) ||
+                MessagingSearch.isSms(packageName)
+            ) {
+                kinds += ActionAppKind.Messaging
+            }
+            if (looksLikeEmail(name, packageName)) kinds += ActionAppKind.Email
+            if (looksLikeSocial(name, packageName)) kinds += ActionAppKind.Social
+            if (looksLikeNav(name, packageName) || storeCategory == ApplicationInfo.CATEGORY_MAPS) {
+                kinds += ActionAppKind.Nav
+            }
+            if (looksLikeAi(name, packageName)) kinds += ActionAppKind.Ai
+            if (looksLikeNotes(name, packageName)) kinds += ActionAppKind.Notes
+            if (looksLikeTranslator(name, packageName)) kinds += ActionAppKind.Translator
+            if (looksLikeContacts(name, packageName)) kinds += ActionAppKind.Contacts
+            if (ContactReach.isDialerPackage(packageName) || isCallerIdPackage(packageName) ||
+                MessagingSearch.isPhone(packageName)
+            ) {
+                kinds += ActionAppKind.VoiceCall
+            }
+            if (storeCategory == ApplicationInfo.CATEGORY_GAME || game) {
+                kinds += ActionAppKind.Game
+            }
+            if (storeCategory == ApplicationInfo.CATEGORY_SOCIAL &&
+                ActionAppKind.Messaging !in kinds &&
+                ActionAppKind.Email !in kinds
+            ) {
+                kinds += ActionAppKind.Social
+            }
+            return kinds
+        }
+
+        /**
+         * Search for these apps is people / chats, not a website or media query.
+         * Driven by [placedKinds] messaging + calling + contacts — not a per-app flag list.
+         */
+        fun needsContactSearch(packageName: String, label: String = ""): Boolean {
+            val pkg = packageName.trim()
+            if (pkg.isBlank() || UnofficialApps.isUnofficial(pkg)) return false
+            // Messenger has no usable open-chat API; don't offer people search for it.
+            if (isMessengerContactSearchDropped(pkg)) return false
+            val name = label.ifBlank { pkg }
+            val kinds = placedKinds(
+                name,
+                pkg,
+                ApplicationInfo.CATEGORY_UNDEFINED,
+                game = false,
+            )
+            return ActionAppKind.Messaging in kinds ||
+                ActionAppKind.VoiceCall in kinds ||
+                ActionAppKind.Contacts in kinds
+        }
+
+        /** Dropped: contact Search → open chat (no deep link; a11y handoff failed in practice). */
+        fun isMessengerContactSearchDropped(packageName: String): Boolean {
+            val pkg = packageName.lowercase()
+            return pkg.contains("facebook.orca") || pkg.contains("facebook.mlite")
         }
 
         internal fun looksLikeAi(name: String, packageName: String): Boolean {

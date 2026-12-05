@@ -15,6 +15,16 @@ class AppearanceContractsTest {
     }
 
     @Test
+    fun homeStyleStartsAsDrawerUntilSetupChoosesOne() {
+        assertEquals(HomeStyleId.DRAWER, AppearanceSettings().homeStyle)
+        assertEquals(false, AppearanceSettings().homeStyleChosen)
+        assertEquals(false, AppearanceSettings.fromJson(null).homeStyleChosen)
+        val chosen = AppearanceSettings(homeStyle = HomeStyleId.SMART, homeStyleChosen = true)
+        assertEquals(HomeStyleId.SMART, chosen.homeStyle)
+        assertEquals(true, chosen.homeStyleChosen)
+    }
+
+    @Test
     fun defaultAppearanceUsesRoundedSquare() {
         assertEquals(IconShapeId.ROUNDED_SQUARE, AppearanceSettings().iconShape)
         assertEquals("", AppearanceSettings().iconStyleId)
@@ -55,10 +65,13 @@ class AppearanceContractsTest {
     }
 
     @Test
-    fun madWindowsAreExperimentalAndOffByDefault() {
+    fun madWindowsStayOff() {
         assertEquals(false, AppearanceSettings().experimentalMadWindows)
-        val json = AppearanceSettings.fromJson(null)
-        assertEquals(false, json.experimentalMadWindows)
+        assertEquals(false, AppearanceSettings.fromJson(null).experimentalMadWindows)
+        assertEquals(
+            false,
+            AppearanceSettings.fromJson("""{"experimentalMadWindows":true}""").experimentalMadWindows,
+        )
     }
 
     @Test
@@ -124,13 +137,6 @@ class AppearanceContractsTest {
     }
 
     @Test
-    fun actionBoxHowToStartsUnseen() {
-        assertEquals(false, AppearanceSettings().actionBoxHowToSeen)
-        assertEquals(false, AppearanceSettings.fromJson(null).actionBoxHowToSeen)
-        assertEquals(true, AppearanceSettings(actionBoxHowToSeen = true).actionBoxHowToSeen)
-    }
-
-    @Test
     fun instantAnswersDefaultOn() {
         assertEquals(true, AppearanceSettings().instantAnswersEnabled)
         assertEquals(true, AppearanceSettings.fromJson(null).instantAnswersEnabled)
@@ -170,15 +176,18 @@ class AppearanceContractsTest {
     }
 
     @Test
-    fun palettesAreSystemNordOrWallpaper() {
-        assertEquals(PaletteId.NORD, AppearanceSettings().palette)
+    fun palettesAreSystemOrWallpaper() {
+        assertEquals(PaletteId.MATERIAL, AppearanceSettings().palette)
         assertEquals(
-            setOf("NORD", "NORD_LIGHT", "WALLPAPER", "MATERIAL", "STEAMPUNK"),
+            setOf("WALLPAPER", "MATERIAL"),
             PaletteId.entries.map { it.name }.toSet(),
         )
-        assertEquals(PaletteId.NORD, AppearanceSettings.normalizePalette(PaletteId.NORD_LIGHT))
+        assertEquals(PaletteId.MATERIAL, AppearanceSettings.fromJson("""{"palette":"NORD"}""").palette)
+        assertEquals(PaletteId.MATERIAL, AppearanceSettings.fromJson("""{"palette":"NORD_LIGHT"}""").palette)
+        assertEquals(PaletteId.MATERIAL, AppearanceSettings.fromJson("""{"palette":"STEAMPUNK"}""").palette)
         assertEquals(PaletteId.MATERIAL, AppearanceSettings.normalizePalette(PaletteId.MATERIAL))
         assertEquals(PaletteId.WALLPAPER, AppearanceSettings.normalizePalette(PaletteId.WALLPAPER))
+        assertEquals(PaletteId.WALLPAPER, AppearanceSettings.fromJson("""{"palette":"WALLPAPER"}""").palette)
     }
 
     @Test

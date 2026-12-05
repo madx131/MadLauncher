@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.sp
 import com.madlauncher.R
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.ui.theme.LocalMadTheme
+import com.madlauncher.ui.theme.lookCorner
 
 /** Legacy settings shell — permissions entry only (preferred apps removed). */
 @Composable
@@ -39,7 +40,7 @@ fun LauncherSettingsPanel(vm: LauncherViewModel) {
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(lookCorner())
                     .background(LocalMadTheme.current.colors.accent.copy(alpha = 0.16f))
                     .clickable { vm.openSetup() }
                     .padding(12.dp),

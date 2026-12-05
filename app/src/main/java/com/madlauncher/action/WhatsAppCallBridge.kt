@@ -65,6 +65,26 @@ object WhatsAppCallBridge {
         return CallResult.OpenedThread
     }
 
+    /** Opens the chat WhatsApp would open for this thread id. */
+    fun conversationIntent(packageName: String, jid: String): Intent {
+        return Intent(Intent.ACTION_VIEW).apply {
+            component = conversationComponent(packageName)
+            putExtra("jid", jid.trim())
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+    }
+
+    /** Open a 1:1 chat or a group. [jid] is already `…@s.whatsapp.net` or `…@g.us`. */
+    fun openJid(context: Context, packageName: String, jid: String): Boolean {
+        val clean = jid.trim()
+        if (!clean.contains("@")) return false
+        val intent = conversationIntent(packageName, clean)
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     internal fun buildChatIntent(context: Context, packageName: String, digits: String): Intent? {
         val clean = digits.filter { it.isDigit() }
         if (clean.length < 7) return null

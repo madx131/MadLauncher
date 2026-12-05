@@ -38,11 +38,25 @@ object CommandAliases {
         private set
 
     @Volatile
+    var pack: UserAliasCatalog = UserAliasCatalog.Empty
+        private set
+
+    /** Calculator words from the active language pack. Not an [AliasTarget]. */
+    @Volatile
+    var packCalc: List<String> = emptyList()
+        private set
+
+    @Volatile
     var disabledBuiltIns: Set<String> = emptySet()
         private set
 
     fun replaceExtras(catalog: UserAliasCatalog) {
         extras = catalog
+    }
+
+    fun replacePack(catalog: UserAliasCatalog, calcPhrases: List<String> = emptyList()) {
+        pack = catalog
+        packCalc = calcPhrases.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
     }
 
     fun replaceDisabledBuiltIns(disabled: Set<String>) {
@@ -74,9 +88,13 @@ object CommandAliases {
     fun builtIn(target: AliasTarget): List<String> =
         stockPhrases(target).filter { it.lowercase() !in disabledBuiltIns }
 
+    fun packPhrases(target: AliasTarget): List<String> = pack.phrases(target)
+
+    fun calcPhrases(): List<String> = (calc + packCalc).distinctBy { it.lowercase() }
+
     fun allPhrases(target: AliasTarget): List<String> {
         val extra = extras.phrases(target)
-        return (builtIn(target) + extra).distinctBy { it.lowercase() }
+        return (builtIn(target) + packPhrases(target) + extra).distinctBy { it.lowercase() }
     }
 
     private fun phraseIndex(): List<Pair<String, AliasTarget>> {
@@ -125,7 +143,7 @@ object CommandAliases {
         fun best(from: List<String>): String? = from
             .sortedByDescending { it.length }
             .firstOrNull { it.lowercase().startsWith(q) && it.length > q.length && !it.startsWith("/") }
-        best(phraseIndex().map { it.first } + UserShortcuts.allPhrases() + calc)?.let { return "$it " }
+        best(phraseIndex().map { it.first } + UserShortcuts.allPhrases() + calcPhrases())?.let { return "$it " }
         best(CommonAppShortcuts.allPhrases())?.let { return "$it " }
         return null
     }
@@ -147,7 +165,7 @@ object CommandAliases {
     fun isCalcCommit(query: String): Boolean {
         if (query.isEmpty() || !query.last().isWhitespace()) return false
         val trimmed = query.trimEnd().lowercase()
-        return calc.any { it.equals(trimmed, ignoreCase = true) }
+        return calcPhrases().any { it.equals(trimmed, ignoreCase = true) }
     }
 
     /** `msg ` — messaging app picker. `@` stays in the field as a filter. */

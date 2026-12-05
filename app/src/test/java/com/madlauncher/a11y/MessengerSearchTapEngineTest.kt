@@ -36,6 +36,10 @@ class MessengerSearchTapEngineTest {
         assertTrue(MessengerSearchTapEngine.tokensMatch("Pe'er Ben David", "Peer Ben David"))
         assertTrue(MessengerSearchTapEngine.tokensMatch("Pe'er Ban David", "Peer Ben David"))
         assertFalse(MessengerSearchTapEngine.tokensMatch("Pe'er Ben David", "Barak Ben David"))
+        // Soft match: Messenger row drops a middle name.
+        assertTrue(MessengerSearchTapEngine.tokensMatch("Tomer Ben David", "Tomer David"))
+        assertTrue(MessengerSearchTapEngine.isPersonRow("Tomer", "Tomer Ben David"))
+        assertTrue(MessengerSearchTapEngine.isSearchLabel("Search Messenger"))
     }
 
     @Test

@@ -13,8 +13,8 @@ enum class NavShortcutPlacement {
 }
 
 /**
- * "Game of chairs" — up to two shortcuts on the nav bar; overflow sits in the status shade.
- * Moving into an occupied seat swaps occupants.
+ * Up to two shortcuts on the nav bar. A third seat can sit in the status shade.
+ * Moving into an occupied seat swaps occupants. Each seat keeps its shortcut action.
  */
 object NavShortcutPlacements {
     private val chairOrder = listOf(
@@ -23,16 +23,16 @@ object NavShortcutPlacements {
         NavShortcutPlacement.SHADE,
     )
 
-    fun toMap(slots: List<NavShortcutSlot>): Map<NavShortcutKind, NavShortcutPlacement> {
-        val map = NavShortcutKind.entries.associateWith { NavShortcutPlacement.OFF }.toMutableMap()
-        slots.forEach { map[it.kind] = it.placement }
+    fun toMap(slots: List<NavShortcutSlot>): Map<NavShortcutKind, NavShortcutSlot> {
+        val map = NavShortcutKind.entries.associateWith { kind ->
+            NavShortcutSlot(kind, NavShortcutPlacement.OFF)
+        }.toMutableMap()
+        slots.forEach { map[it.kind] = it }
         return map
     }
 
-    fun fromMap(map: Map<NavShortcutKind, NavShortcutPlacement>): List<NavShortcutSlot> =
-        map.entries
-            .filter { it.value.isActive }
-            .map { (kind, placement) -> NavShortcutSlot(kind, placement) }
+    fun fromMap(map: Map<NavShortcutKind, NavShortcutSlot>): List<NavShortcutSlot> =
+        map.values.filter { it.placement.isActive }
 
     fun placementOf(slots: List<NavShortcutSlot>, kind: NavShortcutKind): NavShortcutPlacement =
         slots.firstOrNull { it.kind == kind }?.placement ?: NavShortcutPlacement.OFF
@@ -46,13 +46,13 @@ object NavShortcutPlacements {
     fun setEnabled(slots: List<NavShortcutSlot>, kind: NavShortcutKind, enabled: Boolean): List<NavShortcutSlot> {
         if (!enabled) {
             val map = toMap(slots).toMutableMap()
-            map[kind] = NavShortcutPlacement.OFF
+            map[kind] = map.getValue(kind).copy(placement = NavShortcutPlacement.OFF)
             return normalize(fromMap(map))
         }
         if (placementOf(slots, kind).isActive) return normalize(slots)
         val map = toMap(slots).toMutableMap()
         val seat = chairOrder.firstOrNull { chair ->
-            map.none { (k, p) -> k != kind && p == chair }
+            map.none { (k, slot) -> k != kind && slot.placement == chair }
         } ?: NavShortcutPlacement.SHADE
         return normalize(occupyChair(map, kind, seat))
     }
@@ -60,11 +60,11 @@ object NavShortcutPlacements {
     /** Cycle: Nav left → Nav right → Status shade → Off. Swaps when the next seat is taken. */
     fun cycleChair(slots: List<NavShortcutSlot>, kind: NavShortcutKind): List<NavShortcutSlot> {
         val map = toMap(slots).toMutableMap()
-        val current = map[kind] ?: NavShortcutPlacement.OFF
+        val current = map[kind]?.placement ?: NavShortcutPlacement.OFF
         if (!current.isActive) return normalize(setEnabled(slots, kind, true))
         val idx = chairOrder.indexOf(current)
         if (idx < 0 || idx >= chairOrder.lastIndex) {
-            map[kind] = NavShortcutPlacement.OFF
+            map[kind] = map.getValue(kind).copy(placement = NavShortcutPlacement.OFF)
             return normalize(fromMap(map))
         }
         return normalize(occupyChair(map, kind, chairOrder[idx + 1]))
@@ -73,51 +73,52 @@ object NavShortcutPlacements {
     fun normalize(slots: List<NavShortcutSlot>): List<NavShortcutSlot> {
         val map = toMap(slots).toMutableMap()
         chairOrder.forEach { chair ->
-            val occupants = map.filter { it.value == chair }.keys.toList()
+            val occupants = map.filter { it.value.placement == chair }.keys.toList()
             if (occupants.size <= 1) return@forEach
             occupants.drop(1).forEach { bumped ->
                 val fallback = chairOrder.firstOrNull { seat ->
-                    seat != chair && map.none { (k, p) -> k != bumped && p == seat }
+                    seat != chair && map.none { (k, slot) -> k != bumped && slot.placement == seat }
                 } ?: NavShortcutPlacement.OFF
-                map[bumped] = fallback
+                map[bumped] = map.getValue(bumped).copy(placement = fallback)
             }
         }
-        val navCount = map.count { it.value.isNavBar }
+        val navCount = map.count { it.value.placement.isNavBar }
         if (navCount > 2) {
-            map.filter { it.value.isNavBar }
+            map.filter { it.value.placement.isNavBar }
                 .keys
                 .drop(2)
                 .forEach { kind ->
                     val fallback = chairOrder.firstOrNull { seat ->
-                        map.none { (k, p) -> k != kind && p == seat }
+                        map.none { (k, slot) -> k != kind && slot.placement == seat }
                     } ?: NavShortcutPlacement.OFF
-                    map[kind] = fallback
+                    map[kind] = map.getValue(kind).copy(placement = fallback)
                 }
         }
         return fromMap(map)
     }
 
     private fun occupyChair(
-        map: MutableMap<NavShortcutKind, NavShortcutPlacement>,
+        map: MutableMap<NavShortcutKind, NavShortcutSlot>,
         kind: NavShortcutKind,
         seat: NavShortcutPlacement,
     ): List<NavShortcutSlot> {
         if (!seat.isActive) {
-            map[kind] = NavShortcutPlacement.OFF
+            map[kind] = map.getValue(kind).copy(placement = NavShortcutPlacement.OFF)
             return fromMap(map)
         }
-        val previous = map[kind] ?: NavShortcutPlacement.OFF
-        val occupant = map.entries.firstOrNull { it.key != kind && it.value == seat }?.key
-        map[kind] = seat
+        val previous = map[kind]?.placement ?: NavShortcutPlacement.OFF
+        val occupant = map.entries.firstOrNull { it.key != kind && it.value.placement == seat }?.key
+        map[kind] = map.getValue(kind).copy(placement = seat)
         if (occupant != null) {
-            map[occupant] = when {
+            val next = when {
                 previous.isActive -> previous
                 else -> {
                     chairOrder.firstOrNull { chair ->
-                        map.none { (k, p) -> k != occupant && p == chair }
+                        map.none { (k, slot) -> k != occupant && slot.placement == chair }
                     } ?: NavShortcutPlacement.OFF
                 }
             }
+            map[occupant] = map.getValue(occupant).copy(placement = next)
         }
         return fromMap(map)
     }

@@ -30,11 +30,17 @@ class MadShadeWindowsTest {
     }
 
     @Test
-    fun sanitizeKeepsSystemAppsWhenExperimentalOn() {
+    fun sanitizeDropsRetiredWindows() {
         val settings = AppearanceSettings(
             experimentalMadWindows = true,
             gestures = mapOf(GestureId.SWIPE_DOWN to GestureActionId.SYSTEM_APPS),
+            navShortcutSlots = listOf(
+                NavShortcutSlot(NavShortcutKind.SYSTEM_APPS, NavShortcutPlacement.NAV_RIGHT),
+            ),
         )
-        assertEquals(GestureActionId.SYSTEM_APPS, MadShadeWindows.sanitize(settings).gestures[GestureId.SWIPE_DOWN])
+        val next = MadShadeWindows.sanitize(settings)
+        assertEquals(false, next.experimentalMadWindows)
+        assertEquals(GestureActionId.NOTIFICATIONS, next.gestures[GestureId.SWIPE_DOWN])
+        assertFalse(next.navShortcutSlots.any { it.kind == NavShortcutKind.SYSTEM_APPS })
     }
 }

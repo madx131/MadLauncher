@@ -1,5 +1,6 @@
 package com.madlauncher.action
 
+import android.content.pm.ApplicationInfo
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +53,25 @@ class ActionAppsSocialCatalogTest {
 
     @Test
     fun looksLikeAi_andNotes_andTranslator() {
+        assertTrue(ActionApps.looksLikeAi("Copilot", "com.microsoft.copilot"))
+        assertTrue(
+            ActionApps.placedKinds("Copilot", "com.example.assistant", ApplicationInfo.CATEGORY_UNDEFINED)
+                .contains(ActionAppKind.Ai),
+        )
+        assertTrue(
+            ActionApps.placedKinds("Neighborhood", "com.example.town", ApplicationInfo.CATEGORY_SOCIAL)
+                .contains(ActionAppKind.Social),
+        )
+        assertTrue(
+            ActionApps.placedKinds("City Map", "com.example.citymap", ApplicationInfo.CATEGORY_MAPS)
+                .contains(ActionAppKind.Nav),
+        )
+        assertTrue(
+            ActionApps.placedKinds("Solitaire", "com.example.cards", ApplicationInfo.CATEGORY_GAME)
+                .contains(ActionAppKind.Game),
+        )
+        assertTrue(ActionApps.placedKinds("Solitaire", "com.example.cards", ApplicationInfo.CATEGORY_GAME, game = true)
+            .contains(ActionAppKind.Game))
         assertTrue(ActionApps.looksLikeAi("ChatGPT", "com.openai.chatgpt"))
         assertTrue(ActionApps.looksLikeAi("Claude", "com.anthropic.claude"))
         assertTrue(ActionApps.looksLikeNotes("Keep", "com.google.android.keep"))
@@ -78,5 +98,20 @@ class ActionAppsSocialCatalogTest {
         assertTrue(ActionApps.looksLikeMessaging("Messages", "com.google.android.apps.messaging"))
         assertFalse(ActionApps.looksLikeMessaging("SMS", "com.eyecon.global"))
         assertFalse(ActionApps.looksLikeMessaging("WhatsApp", "com.eyecon.global"))
+    }
+
+    @Test
+    fun needsContactSearch_messagingAndCallingCategories() {
+        assertTrue(ActionApps.needsContactSearch("com.whatsapp", "WhatsApp"))
+        assertFalse(ActionApps.needsContactSearch("com.facebook.orca", "Messenger"))
+        assertTrue(ActionApps.isMessengerContactSearchDropped("com.facebook.orca"))
+        assertTrue(ActionApps.needsContactSearch("com.eyecon.global", "Eyecon"))
+        assertTrue(ActionApps.needsContactSearch("com.google.android.dialer", "Phone"))
+        assertTrue(ActionApps.needsContactSearch("com.google.android.contacts", "Contacts"))
+        assertTrue(ActionApps.needsContactSearch("com.google.android.apps.messaging", "Messages"))
+        assertFalse(ActionApps.needsContactSearch("com.google.android.youtube", "YouTube"))
+        assertFalse(ActionApps.needsContactSearch("com.android.chrome", "Chrome"))
+        assertTrue(MessagingSearch.isContactTarget("com.eyecon.global", "Eyecon"))
+        assertFalse(MessagingSearch.isContactTarget("com.facebook.orca"))
     }
 }

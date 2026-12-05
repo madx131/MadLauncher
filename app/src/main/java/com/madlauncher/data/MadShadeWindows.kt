@@ -3,8 +3,8 @@ package com.madlauncher.data
 import com.madlauncher.platform.PlatformFeature
 
 /**
- * MAD Messages / System & apps / Quick Settings windows. Off by default;
- * stock shade is used until the user turns Experimental on.
+ * Notifications and Quick Settings always use the system shade.
+ * System & apps actions from the retired windows are remapped.
  */
 object MadShadeWindows {
     val experimentalFeatures: Set<PlatformFeature> = setOf(
@@ -29,12 +29,12 @@ object MadShadeWindows {
         }
 
     fun sanitize(settings: AppearanceSettings): AppearanceSettings {
-        if (settings.experimentalMadWindows) return settings
         val gestures = settings.gestures.mapValues { (_, action) ->
             if (action == GestureActionId.SYSTEM_APPS) GestureActionId.NOTIFICATIONS else action
         }
         val slots = settings.navShortcutSlots.filter { it.kind != NavShortcutKind.SYSTEM_APPS }
         return settings.copy(
+            experimentalMadWindows = false,
             gestures = gestures,
             navShortcutSlots = NavShortcutPlacements.normalize(slots),
         )
