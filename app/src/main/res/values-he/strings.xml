@@ -582,6 +582,8 @@
     <string name="shortcut_nav_button">כפתור ניווט</string>
     <string name="settings_nav_change">שנה</string>
     <string name="settings_nav_a11y_remark">נדרשת גישת נגישות</string>
+    <string name="settings_nav_a11y_opening">קיצורי סרגל הניווט משתמשים בשירות הנגישות של MAD. נפתחות הגדרות הנגישות.</string>
+    <string name="settings_nav_a11y_still_off">קיצורי הניווט נשארים כבויים עד ש-Mad Launcher מופעל בנגישות. באפליקציות שהותקנו מהצד ב-HyperOS וב-Android 13 ומעלה ייתכן שצריך קודם לאפשר את Allow restricted settings מפרטי האפליקציה.</string>
     <string name="shortcut_float_failed">הטלפון לא פתח חלון צף</string>
     <string name="shortcut_float_url">כתובת העמוד</string>
     <string name="shortcut_search_word">bang או מילת אפליקציה</string>
@@ -1248,7 +1250,7 @@
     <string name="dock_enabled">מופעל</string>
     <string name="dock_side_size_immediate">גודל עגינה צדדי חל באופן מיידי (אין צורך ביישום).</string>
     <string name="dock_add_to_which">להוסיף לאיזה רציף?</string>
-    <string name="dock_actions">פעולות</string>
+    <string name="dock_actions">פעולה!</string>
     <string name="menu_disable">השבת</string>
     <string name="menu_open">פתח</string>
     <string name="menu_add_to_dock">הוסף לעגינה</string>

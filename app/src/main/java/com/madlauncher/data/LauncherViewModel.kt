@@ -343,6 +343,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val useNavShortcuts: Boolean
         get() = appearanceSettings.experimentalNavShortcuts
 
+    /** Shown under the nav-shortcuts toggle while Accessibility is being checked. */
+    var navShortcutA11yNote by mutableStateOf<NavShortcutA11yNote?>(null)
+        private set
+
+    private var awaitingNavShortcutA11y = false
+
     val useMadRecents: Boolean
         get() = appearanceSettings.experimentalMadRecents
 
@@ -4646,6 +4652,73 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         )
         applyAppearance(next)
         NavShortcutBridge.requestRebuild()
+    }
+
+    /**
+     * The nav-shortcuts switch. Off always sticks. On stays on when MAD OS draws
+     * the buttons or the accessibility service is already enabled. Otherwise the
+     * switch turns on, a short note is shown, and Accessibility settings opens.
+     * [onNavShortcutA11yResume] turns it back off if the service is still disabled.
+     */
+    fun toggleNavShortcuts(context: Context) {
+        val turningOn = !appearanceSettings.experimentalNavShortcuts
+        val madOs = com.madlauncher.platform.MadOsRuntime.isMadOs(context)
+        val serviceOn = PermissionChecker.isAccessibilityEnabled(context)
+        when (NavShortcutAccess.onToggle(turningOn, madOs, serviceOn)) {
+            NavShortcutAccess.ToggleResult.TURN_OFF -> {
+                awaitingNavShortcutA11y = false
+                navShortcutA11yNote = null
+                setExperimentalNavShortcuts(false)
+            }
+            NavShortcutAccess.ToggleResult.TURN_ON -> {
+                awaitingNavShortcutA11y = false
+                navShortcutA11yNote = null
+                setExperimentalNavShortcuts(true)
+            }
+            NavShortcutAccess.ToggleResult.ASK_ACCESSIBILITY -> {
+                setExperimentalNavShortcuts(true)
+                awaitingNavShortcutA11y = true
+                navShortcutA11yNote = NavShortcutA11yNote.OPENING
+                toastNavA11y(context, R.string.settings_nav_a11y_opening)
+                // Let the explanation paint, then open settings on its own.
+                Handler(Looper.getMainLooper()).postDelayed({
+                    if (!awaitingNavShortcutA11y) return@postDelayed
+                    if (!PermissionChecker.openAccessibilitySettings(context)) {
+                        finishNavShortcutA11y(context)
+                    }
+                }, 450L)
+            }
+        }
+    }
+
+    fun onNavShortcutA11yResume(context: Context) {
+        if (!awaitingNavShortcutA11y) return
+        finishNavShortcutA11y(context)
+    }
+
+    private fun finishNavShortcutA11y(context: Context) {
+        awaitingNavShortcutA11y = false
+        val madOs = com.madlauncher.platform.MadOsRuntime.isMadOs(context)
+        val serviceOn = PermissionChecker.isAccessibilityEnabled(context)
+        grants = grants.copy(accessibility = serviceOn)
+        if (NavShortcutAccess.keepEnabled(madOs, serviceOn)) {
+            if (!appearanceSettings.experimentalNavShortcuts) {
+                setExperimentalNavShortcuts(true)
+            }
+            navShortcutA11yNote = null
+        } else {
+            setExperimentalNavShortcuts(false)
+            navShortcutA11yNote = NavShortcutA11yNote.STILL_OFF
+            toastNavA11y(context, R.string.settings_nav_a11y_still_off)
+        }
+    }
+
+    private fun toastNavA11y(context: Context, messageId: Int) {
+        android.widget.Toast.makeText(
+            context.applicationContext,
+            overlayString(messageId),
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
     }
 
     fun setExperimentalMadRecents(enabled: Boolean) {

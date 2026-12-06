@@ -582,6 +582,8 @@
     <string name="shortcut_nav_button">Кнопка навигации</string>
     <string name="settings_nav_change">Изменить</string>
     <string name="settings_nav_a11y_remark">Требуется доступ к специальным возможностям</string>
+    <string name="settings_nav_a11y_opening">Кнопки панели навигации используют службу специальных возможностей MAD. Открываются настройки специальных возможностей.</string>
+    <string name="settings_nav_a11y_still_off">Кнопки останутся выключены, пока Mad Launcher не включён в специальных возможностях. Для приложений, установленных вручную, на HyperOS и Android 13+ сначала может понадобиться Allow restricted settings в сведениях о приложении.</string>
     <string name="shortcut_float_failed">Этот телефон не открыл плавающее окно</string>
     <string name="shortcut_float_url">Адрес страницы</string>
     <string name="shortcut_search_word">Bang или слово приложения</string>
@@ -1248,7 +1250,7 @@
     <string name="dock_enabled">Включено</string>
     <string name="dock_side_size_immediate">Размер бокового дока применяется сразу (нажимать «Применить» не нужно).</string>
     <string name="dock_add_to_which">На какой док добавить?</string>
-    <string name="dock_actions">Действия</string>
+    <string name="dock_actions">Действие!</string>
     <string name="menu_disable">Отключить</string>
     <string name="menu_open">Открыть</string>
     <string name="menu_add_to_dock">Добавить на док</string>

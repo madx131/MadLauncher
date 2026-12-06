@@ -106,6 +106,7 @@ import com.madlauncher.ui.theme.menuOutline
 import com.madlauncher.ui.theme.lookTypeface
 import com.madlauncher.ui.theme.surfaceOutline
 import com.madlauncher.data.MadShadeWindows
+import com.madlauncher.data.NavShortcutA11yNote
 import com.madlauncher.data.NavShortcutKind
 import com.madlauncher.data.NavShortcutPlacement
 import com.madlauncher.data.NavShortcutPlacements
@@ -1436,12 +1437,18 @@ private fun ThemeDrawerPage(vm: LauncherViewModel) {
 private fun NavShortcutsPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     val c = LocalMadTheme.current.colors
+    val context = LocalContext.current
     ToggleRow(stringResource(R.string.settings_experimental_nav_shortcuts), vm.useNavShortcuts) {
-        vm.setExperimentalNavShortcuts(!vm.useNavShortcuts)
+        vm.toggleNavShortcuts(context)
     }
-    if (!com.madlauncher.platform.MadOsRuntime.isMadOs(LocalContext.current)) {
+    if (!com.madlauncher.platform.MadOsRuntime.isMadOs(context)) {
+        val message = when (vm.navShortcutA11yNote) {
+            NavShortcutA11yNote.OPENING -> stringResource(R.string.settings_nav_a11y_opening)
+            NavShortcutA11yNote.STILL_OFF -> stringResource(R.string.settings_nav_a11y_still_off)
+            null -> stringResource(R.string.settings_nav_a11y_remark)
+        }
         Text(
-            stringResource(R.string.settings_nav_a11y_remark),
+            message,
             color = c.muted,
             fontSize = 12.sp,
             lineHeight = 16.sp,
