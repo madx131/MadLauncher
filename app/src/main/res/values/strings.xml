@@ -699,6 +699,8 @@
     <string name="shortcut_nav_button">Nav button</string>
     <string name="settings_nav_change">Change</string>
     <string name="settings_nav_a11y_remark">Accessibility access required</string>
+    <string name="settings_nav_a11y_opening">Nav bar shortcuts use the MAD Accessibility service. Opening Accessibility settings.</string>
+    <string name="settings_nav_a11y_still_off">Nav shortcuts stay off until Mad Launcher is on in Accessibility. Sideloaded apps on HyperOS and Android 13+ may need Allow restricted settings from App info first.</string>
     <string name="shortcut_float_failed">This phone did not open a floating window</string>
     <string name="shortcut_float_url">Page address</string>
     <string name="shortcut_search_word">Bang or app word</string>

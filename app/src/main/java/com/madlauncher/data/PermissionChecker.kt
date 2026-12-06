@@ -2,10 +2,13 @@ package com.madlauncher.data
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
 import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -120,6 +123,42 @@ object PermissionChecker {
                 ComponentName(context, MadAccessibilityService::class.java),
             )
         }
+    }
+
+    /**
+     * Opens the system Accessibility list. Falls back to this app's details
+     * screen when the list cannot be launched.
+     */
+    fun openAccessibilitySettings(context: Context): Boolean {
+        if (launchSettings(context, accessibilitySettings(context))) return true
+        val details = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}"),
+        )
+        return launchSettings(context, details)
+    }
+
+    private fun launchSettings(context: Context, intent: Intent): Boolean {
+        if (hostActivity(context) == null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    private fun hostActivity(context: Context): Activity? {
+        var current: Context? = context
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
     }
 
     fun isUsageAccess(context: Context): Boolean {

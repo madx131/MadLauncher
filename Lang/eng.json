@@ -580,6 +580,8 @@
     "shortcut_nav_button": "Nav button",
     "settings_nav_change": "Change",
     "settings_nav_a11y_remark": "Accessibility access required",
+    "settings_nav_a11y_opening": "Nav bar shortcuts use the MAD Accessibility service. Opening Accessibility settings.",
+    "settings_nav_a11y_still_off": "Nav shortcuts stay off until Mad Launcher is on in Accessibility. Sideloaded apps on HyperOS and Android 13+ may need Allow restricted settings from App info first.",
     "shortcut_float_failed": "This phone did not open a floating window",
     "shortcut_float_url": "Page address",
     "shortcut_search_word": "Bang or app word",

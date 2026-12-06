@@ -580,6 +580,8 @@
     "shortcut_nav_button": "כפתור ניווט",
     "settings_nav_change": "שנה",
     "settings_nav_a11y_remark": "נדרשת גישת נגישות",
+    "settings_nav_a11y_opening": "קיצורי סרגל הניווט משתמשים בשירות הנגישות של MAD. נפתחות הגדרות הנגישות.",
+    "settings_nav_a11y_still_off": "קיצורי הניווט נשארים כבויים עד ש-Mad Launcher מופעל בנגישות. באפליקציות שהותקנו מהצד ב-HyperOS וב-Android 13 ומעלה ייתכן שצריך קודם לאפשר את Allow restricted settings מפרטי האפליקציה.",
     "shortcut_float_failed": "הטלפון לא פתח חלון צף",
     "shortcut_float_url": "כתובת העמוד",
     "shortcut_search_word": "bang או מילת אפליקציה",
