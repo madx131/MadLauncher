@@ -1248,7 +1248,7 @@
     <string name="dock_enabled">Включено</string>
     <string name="dock_side_size_immediate">Размер бокового дока применяется сразу (нажимать «Применить» не нужно).</string>
     <string name="dock_add_to_which">На какой док добавить?</string>
-    <string name="dock_actions">Действия</string>
+    <string name="dock_actions">Действие!</string>
     <string name="menu_disable">Отключить</string>
     <string name="menu_open">Открыть</string>
     <string name="menu_add_to_dock">Добавить на док</string>

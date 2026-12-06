@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Search
@@ -56,6 +55,7 @@ import com.madlauncher.data.LaunchableApp
 import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.ui.theme.LocalMadTheme
 import com.madlauncher.ui.theme.MadColors
+import com.madlauncher.ui.theme.lookChrome
 import com.madlauncher.ui.theme.lookCorner
 
 @Composable
@@ -329,6 +329,7 @@ private fun DockLabel(text: String, color: Color, labelSp: Float) {
 @Composable
 private fun ActionsPill(vm: LauncherViewModel, index: Int, c: MadColors, text: Color, pill: Color, iconSize: Dp) {
     val actionsLabel = stringResource(R.string.dock_actions)
+    val shape = vm.displayAppearance.lookChrome(c).rowOutline
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
@@ -342,12 +343,12 @@ private fun ActionsPill(vm: LauncherViewModel, index: Int, c: MadColors, text: C
             modifier = Modifier
                 .keepUpright()
                 .height(iconSize)
-                .clip(RoundedCornerShape(iconSize / 2))
+                .clip(shape)
                 .background(pill.copy(alpha = 0.22f))
                 .border(
                     1.dp,
                     vm.displayAppearance.actionBoxPillBorderColor.copy(alpha = 0.55f),
-                    RoundedCornerShape(iconSize / 2),
+                    shape,
                 )
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,

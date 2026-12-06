@@ -1248,7 +1248,7 @@
     <string name="dock_enabled">מופעל</string>
     <string name="dock_side_size_immediate">גודל עגינה צדדי חל באופן מיידי (אין צורך ביישום).</string>
     <string name="dock_add_to_which">להוסיף לאיזה רציף?</string>
-    <string name="dock_actions">פעולות</string>
+    <string name="dock_actions">פעולה!</string>
     <string name="menu_disable">השבת</string>
     <string name="menu_open">פתח</string>
     <string name="menu_add_to_dock">הוסף לעגינה</string>
