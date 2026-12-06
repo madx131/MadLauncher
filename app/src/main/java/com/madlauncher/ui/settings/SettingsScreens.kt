@@ -17,8 +17,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,7 +70,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import com.madlauncher.BuildConfig
@@ -118,6 +125,9 @@ import com.madlauncher.data.LauncherViewModel
 import com.madlauncher.platform.FeatureStatus
 import com.madlauncher.ui.HomeStyleChoices
 import com.madlauncher.ui.MadLookChoices
+import com.madlauncher.ui.hardPixels
+import com.madlauncher.ui.previewBitmap
+import com.madlauncher.ui.titleRes
 import com.madlauncher.ui.AppIcon
 import com.madlauncher.ui.BottomDock
 import com.madlauncher.ui.edgeIconDp
@@ -219,6 +229,9 @@ fun SettingsOverlay(
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                // Edge-to-edge (HyperOS / target 35) draws this header in the status bar
+                // unless the safe drawing insets are applied. IME is handled on its own.
+                .windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
                 .imePadding()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
@@ -326,7 +339,8 @@ private fun DialogButton(
 private data class SettingsHit(val title: String, val subtitle: String, val route: SettingsRoute)
 
 @Composable
-private fun settingsSearchHits(): List<SettingsHit> = listOf(
+private fun settingsSearchHits(): List<SettingsHit> {
+    val hits = listOf(
     SettingsHit(stringResource(R.string.settings_route_themes), stringResource(R.string.settings_hub_themes_subtitle), SettingsRoute.THEMES),
     SettingsHit(stringResource(R.string.theme_presets_title), stringResource(R.string.theme_menu_themes_sub), SettingsRoute.THEME_PRESETS),
     SettingsHit(stringResource(R.string.mad_look_title), stringResource(R.string.theme_menu_style_sub), SettingsRoute.THEME_STYLE),
@@ -355,8 +369,15 @@ private fun settingsSearchHits(): List<SettingsHit> = listOf(
     SettingsHit(stringResource(R.string.settings_route_chats), stringResource(R.string.chats_intro), SettingsRoute.CHATS),
     SettingsHit(stringResource(R.string.settings_route_permissions), stringResource(R.string.settings_hub_permissions_subtitle), SettingsRoute.PERMISSIONS),
     SettingsHit(stringResource(R.string.settings_route_extras), stringResource(R.string.extras_hub_subtitle), SettingsRoute.EXTRAS),
+    SettingsHit(stringResource(R.string.settings_route_share_apk), stringResource(R.string.settings_hub_share_apk_subtitle), SettingsRoute.SHARE_APK),
     SettingsHit(stringResource(R.string.settings_route_about), stringResource(R.string.about_hub_sub), SettingsRoute.ABOUT),
-)
+    )
+    val indexed = hits.map { it.route }.toSet()
+    check(indexed == SettingsIndex.routes) {
+        "Search settings is missing ${SettingsIndex.routes - indexed}"
+    }
+    return hits
+}
 
 @Composable
 private fun SettingsSearchField(value: String, onChange: (String) -> Unit) {
@@ -388,15 +409,17 @@ private fun SettingsHub(vm: LauncherViewModel) {
     var query by remember { mutableStateOf("") }
     SettingsSearchField(query) { query = it }
     val hits = settingsSearchHits().filter { hit ->
-        val q = query.trim()
-        q.isNotEmpty() && (hit.title.contains(q, true) || hit.subtitle.contains(q, true))
+        settingsQueryMatches(hit.title, hit.subtitle, SettingsIndex.keywords(hit.route), query)
     }
     if (query.isNotBlank()) {
         if (hits.isEmpty()) {
             Text(stringResource(R.string.settings_search_empty), color = LocalMadTheme.current.colors.muted, fontSize = 14.sp)
         } else {
             hits.forEach { hit ->
-                HubRow(hit.title, hit.subtitle) { vm.openSettingsRoute(hit.route) }
+                HubRow(hit.title, hit.subtitle) {
+                    if (hit.route == SettingsRoute.ABOUT) vm.openAbout(SettingsRoute.HUB)
+                    else vm.openSettingsFrom(hit.route, SettingsRoute.HUB)
+                }
             }
         }
         return
@@ -417,8 +440,23 @@ private fun SettingsHub(vm: LauncherViewModel) {
         }
         return
     }
-    HubRow(stringResource(R.string.settings_route_themes), stringResource(R.string.settings_hub_themes_subtitle)) { vm.openSettingsRoute(SettingsRoute.THEMES) }
-    HubRow(stringResource(R.string.settings_route_gestures), stringResource(R.string.settings_hub_gestures_subtitle)) { vm.openSettingsRoute(SettingsRoute.GESTURES) }
+    SectionLabel(stringResource(R.string.settings_hub_section_look))
+    HubRow(stringResource(R.string.settings_route_themes), stringResource(R.string.settings_hub_themes_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.THEMES)
+    }
+    SectionLabel(stringResource(R.string.settings_hub_section_home))
+    HubRow(stringResource(R.string.theme_menu_home), stringResource(R.string.theme_menu_home_sub)) {
+        vm.openSettingsFrom(SettingsRoute.THEME_HOME, SettingsRoute.HUB)
+    }
+    HubRow(stringResource(R.string.settings_app_drawer), stringResource(R.string.theme_menu_drawer_sub)) {
+        vm.openSettingsFrom(SettingsRoute.THEME_DRAWER, SettingsRoute.HUB)
+    }
+    HubRow(stringResource(R.string.settings_route_edit_docks), stringResource(R.string.settings_hub_docks_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.EDIT_DOCKS)
+    }
+    HubRow(stringResource(R.string.settings_route_gestures), stringResource(R.string.settings_hub_gestures_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.GESTURES)
+    }
     HubRow(
         stringResource(R.string.settings_route_nav_shortcuts),
         if (com.madlauncher.platform.MadOsRuntime.isMadOs(LocalContext.current))
@@ -428,19 +466,27 @@ private fun SettingsHub(vm: LauncherViewModel) {
     ) {
         vm.openSettingsRoute(SettingsRoute.NAV_SHORTCUTS)
     }
-    HubRow(stringResource(R.string.settings_route_glance), stringResource(R.string.settings_hub_glance_subtitle)) { vm.openSettingsRoute(SettingsRoute.GLANCE) }
+    SectionLabel(stringResource(R.string.settings_hub_section_widgets))
+    HubRow(stringResource(R.string.settings_route_glance), stringResource(R.string.settings_hub_glance_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.GLANCE)
+    }
     if (vm.multiOnHome()) {
         HubRow(stringResource(R.string.settings_route_multi), stringResource(R.string.settings_hub_multi_subtitle)) {
             vm.openSettingsRoute(SettingsRoute.MULTI)
         }
     }
-    HubRow(stringResource(R.string.settings_route_edit_docks), stringResource(R.string.settings_hub_docks_subtitle)) { vm.openSettingsRoute(SettingsRoute.EDIT_DOCKS) }
+    SectionLabel(stringResource(R.string.settings_hub_section_search))
     HubRow(
         stringResource(R.string.action_box_commands_title),
         stringResource(R.string.action_box_commands_hub_sub),
     ) { vm.openSettingsRoute(SettingsRoute.ACTION_BOX_COMMANDS) }
-    HubRow(stringResource(R.string.settings_route_permissions), stringResource(R.string.settings_hub_permissions_subtitle)) { vm.openSettingsRoute(SettingsRoute.PERMISSIONS) }
-    HubRow(stringResource(R.string.settings_route_extras), stringResource(R.string.extras_hub_subtitle)) { vm.openSettingsRoute(SettingsRoute.EXTRAS) }
+    SectionLabel(stringResource(R.string.settings_hub_section_phone))
+    HubRow(stringResource(R.string.settings_route_permissions), stringResource(R.string.settings_hub_permissions_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.PERMISSIONS)
+    }
+    HubRow(stringResource(R.string.settings_route_extras), stringResource(R.string.extras_hub_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.EXTRAS)
+    }
     HubRow(stringResource(R.string.settings_route_about), stringResource(R.string.about_hub_sub)) {
         vm.openAbout(SettingsRoute.HUB)
     }
@@ -448,20 +494,29 @@ private fun SettingsHub(vm: LauncherViewModel) {
 
 @Composable
 private fun ThemesPage(vm: LauncherViewModel) {
-    HubRow(stringResource(R.string.theme_presets_title), stringResource(R.string.theme_menu_themes_sub)) {
-        vm.openSettingsRoute(SettingsRoute.THEME_PRESETS)
-    }
+    ActiveLookBanner(vm)
+    SectionLabel(stringResource(R.string.theme_section_look))
     HubRow(stringResource(R.string.mad_look_title), stringResource(R.string.theme_menu_style_sub)) {
         vm.openSettingsRoute(SettingsRoute.THEME_STYLE)
     }
-    HubRow(stringResource(R.string.theme_menu_action_box), stringResource(R.string.theme_menu_action_box_sub)) {
-        vm.openSettingsRoute(SettingsRoute.THEME_ACTION_BOX)
+    HubRow(stringResource(R.string.theme_presets_title), stringResource(R.string.theme_menu_themes_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_PRESETS)
+    }
+    HubRow(stringResource(R.string.theme_menu_colors), stringResource(R.string.theme_menu_colors_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_COLORS)
     }
     HubRow(stringResource(R.string.settings_route_icons), stringResource(R.string.settings_hub_icons_subtitle)) {
         vm.openSettingsRoute(SettingsRoute.ICONS)
     }
-    HubRow(stringResource(R.string.theme_menu_colors), stringResource(R.string.theme_menu_colors_sub)) {
-        vm.openSettingsRoute(SettingsRoute.THEME_COLORS)
+    HubRow(stringResource(R.string.settings_route_fonts), stringResource(R.string.settings_hub_fonts_subtitle)) {
+        vm.openSettingsRoute(SettingsRoute.FONTS)
+    }
+    SectionLabel(stringResource(R.string.theme_section_screens))
+    HubRow(stringResource(R.string.theme_menu_home), stringResource(R.string.theme_menu_home_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_HOME)
+    }
+    HubRow(stringResource(R.string.settings_app_drawer), stringResource(R.string.theme_menu_drawer_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_DRAWER)
     }
     HubRow(stringResource(R.string.theme_menu_transparency), stringResource(R.string.theme_menu_transparency_sub)) {
         vm.openSettingsRoute(SettingsRoute.THEME_TRANSPARENCY)
@@ -469,14 +524,111 @@ private fun ThemesPage(vm: LauncherViewModel) {
     HubRow(stringResource(R.string.theme_menu_motion), stringResource(R.string.theme_menu_motion_sub)) {
         vm.openSettingsRoute(SettingsRoute.THEME_MOTION)
     }
-    HubRow(stringResource(R.string.theme_menu_home), stringResource(R.string.theme_menu_home_sub)) {
-        vm.openSettingsRoute(SettingsRoute.THEME_HOME)
+    SectionLabel(stringResource(R.string.theme_section_search))
+    HubRow(stringResource(R.string.theme_menu_action_box), stringResource(R.string.theme_menu_action_box_sub)) {
+        vm.openSettingsRoute(SettingsRoute.THEME_ACTION_BOX)
     }
-    HubRow(stringResource(R.string.settings_app_drawer), stringResource(R.string.theme_menu_drawer_sub)) {
-        vm.openSettingsRoute(SettingsRoute.THEME_DRAWER)
+}
+
+@Composable
+private fun ActiveLookBanner(vm: LauncherViewModel) {
+    val s = vm.appearanceDraft
+    val theme = LocalMadTheme.current
+    val look = if (s.madLookChosen) s.madLook else null
+    val title = if (look == null) {
+        stringResource(R.string.theme_look_custom)
+    } else {
+        stringResource(look.titleRes())
     }
-    HubRow(stringResource(R.string.settings_route_fonts), stringResource(R.string.settings_hub_fonts_subtitle)) {
-        vm.openSettingsRoute(SettingsRoute.FONTS)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(lookCorner())
+            .background(theme.colors.secondary)
+            .clickable { vm.openSettingsRoute(SettingsRoute.THEME_STYLE) }
+            .padding(12.dp),
+    ) {
+        Text(stringResource(R.string.theme_look_now), color = theme.colors.muted, fontSize = 12.sp)
+        Text(title, color = theme.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        if (look != null) {
+            Image(
+                bitmap = look.previewBitmap(),
+                contentDescription = title,
+                contentScale = ContentScale.FillWidth,
+                filterQuality = if (look.hardPixels()) FilterQuality.None else FilterQuality.Low,
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .fillMaxWidth()
+                    .height(88.dp)
+                    .clip(lookCorner()),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaletteSourceCard(
+    label: String,
+    colors: MadColors,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val theme = LocalMadTheme.current
+    Column(
+        modifier = modifier
+            .clip(lookCorner())
+            .background(if (selected) theme.colors.primary.copy(alpha = 0.22f) else theme.colors.secondary)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) theme.colors.primary else theme.colors.border,
+                shape = lookCorner(),
+            )
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+    ) {
+        Text(
+            label,
+            color = theme.colors.fg,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontSize = 13.sp,
+        )
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(top = 8.dp),
+        ) {
+            listOf(colors.bg, colors.primary, colors.fg).forEach { swatch ->
+                Box(
+                    modifier = Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(swatch)
+                        .border(1.dp, theme.colors.border, CircleShape),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeGridPreview(cells: Int, color: Color) {
+    val n = cells.coerceIn(4, 6)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+    ) {
+        repeat(n) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                repeat(n) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(color.copy(alpha = 0.85f)),
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -491,6 +643,7 @@ private fun ThemeActionBoxPage(vm: LauncherViewModel) {
         lineHeight = 16.sp,
         modifier = Modifier.padding(bottom = 4.dp),
     )
+    ActionBoxPillPreview(vm)
     ToggleRow(stringResource(R.string.action_box_theme_light), s.actionBoxLight) {
         vm.patchAppearanceDraft { it.copy(actionBoxLight = !it.actionBoxLight) }
     }
@@ -506,6 +659,12 @@ private fun ThemeActionBoxPage(vm: LauncherViewModel) {
         blue = theme.colors.primary,
         onBlue = theme.colors.bg,
     )
+    HubRow(
+        stringResource(R.string.theme_action_box_pill),
+        stringResource(R.string.theme_action_box_pill_sub),
+    ) {
+        vm.openSettingsFrom(SettingsRoute.ACTION_BOX_COMMANDS, SettingsRoute.THEME_ACTION_BOX)
+    }
 }
 
 @Composable
@@ -593,14 +752,7 @@ private fun ThemeStylePage(vm: LauncherViewModel) {
     val chrome = s.lookChrome(theme.colors)
     SectionLabel(stringResource(R.string.theme_mix_menu))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            MenuShapeId.SQUARE to "8-bit",
-            MenuShapeId.STEPPED to "16-bit",
-            MenuShapeId.CHAMFER to "32-bit",
-            MenuShapeId.ROUND to "64-bit",
-            MenuShapeId.SQUIRCLE to "Paper",
-            MenuShapeId.SHARP to "Signal",
-        ).forEach { (id, label) ->
+        menuShapeChoices().forEach { (id, label) ->
             val on = s.activeMenuShape() == id
             val shape = s.copy(menuShape = id, madLookChosen = true).menuOutline(18.dp)
             Column(
@@ -647,34 +799,10 @@ private fun ThemeStylePage(vm: LauncherViewModel) {
     SectionLabel(stringResource(R.string.theme_mix_border))
     val borders = LookBorderId.entries
     SegmentedRow(
-        listOf("Style", "None", "Hairline", "Line", "Accent"),
+        borders.map { borderName(it) },
         borders.indexOf(s.lookBorder).coerceAtLeast(0),
     ) { idx ->
         vm.patchAppearanceDraft { it.copy(lookBorder = borders[idx]) }
-    }
-    SectionLabel(stringResource(R.string.settings_route_icons))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        listOf(
-            IconShapeId.ROUNDED_SQUARE,
-            IconShapeId.SQUIRCLE,
-            IconShapeId.CIRCLE,
-            IconShapeId.SQUARE,
-            IconShapeId.STEPPED,
-            IconShapeId.CHAMFER,
-            IconShapeId.HEXAGON,
-        ).forEach { shape ->
-            val on = s.iconShape == shape
-            Text(
-                shape.pickerLabel(),
-                color = if (on) theme.colors.bg else theme.colors.fg,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(chrome.rowRadius))
-                    .background(if (on) theme.colors.primary else theme.colors.secondary)
-                    .clickable { vm.setIconShape(shape) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            )
-        }
     }
     Text(
         stringResource(R.string.theme_mix_reset),
@@ -763,7 +891,6 @@ private fun AppearanceSettings.colorsFollow(source: MadColors, glance: GlanceSet
     return true
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ThemeColorsPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
@@ -781,29 +908,29 @@ private fun ThemeColorsPage(vm: LauncherViewModel) {
         s.palette == PaletteId.MONO -> ColorSource.BW
         else -> ColorSource.SYSTEM
     }
-    val palettes = listOf(
-        ColorSource.SYSTEM to stringResource(R.string.settings_palette_system),
-        ColorSource.WALLPAPER to stringResource(R.string.settings_palette_wallpaper),
-        ColorSource.BW to stringResource(R.string.settings_palette_bw),
-        ColorSource.YOURS to stringResource(R.string.settings_palette_yours),
+    val edited = base.applyLauncherColors(s.launcherColors)
+    val sources = listOf(
+        ColorSource.SYSTEM to stringResource(R.string.settings_palette_system) to sourceColors(context, night, PaletteId.MATERIAL, vm.wallpaperPalette),
+        ColorSource.WALLPAPER to stringResource(R.string.settings_palette_wallpaper) to sourceColors(context, night, PaletteId.WALLPAPER, vm.wallpaperPalette),
+        ColorSource.BW to stringResource(R.string.settings_palette_bw) to sourceColors(context, night, PaletteId.MONO, vm.wallpaperPalette),
+        ColorSource.YOURS to stringResource(R.string.settings_palette_yours) to edited,
     )
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-    ) {
-        palettes.forEach { (id, label) ->
-            val selected = selectedSource == id
-            Text(
-                label,
-                color = if (selected) theme.colors.fg else theme.colors.muted,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(lookCorner())
-                    .background(if (selected) theme.colors.primary.copy(alpha = 0.35f) else theme.colors.secondary)
-                    .clickable { vm.applyColorSource(id) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            )
+    sources.chunked(2).forEach { row ->
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        ) {
+            row.forEach { (labeled, colors) ->
+                val (id, label) = labeled
+                PaletteSourceCard(
+                    label = label,
+                    colors = colors,
+                    selected = selectedSource == id,
+                    onClick = { vm.applyColorSource(id) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
         }
     }
     Text(
@@ -911,20 +1038,12 @@ private fun ThemeMotionPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     SectionLabel(stringResource(R.string.settings_section_page_switching))
     LabeledOptionGrid(
-        options = listOf(
-            PageEffectId.SLIDE to "Slide",
-            PageEffectId.FADE to "Fade",
-            PageEffectId.STACK to "Stack",
-            PageEffectId.CUBE to "Cube",
-            PageEffectId.DEPTH to "Depth",
-            PageEffectId.BOOK to "Book",
-            PageEffectId.FALL to "Fall",
-        ),
+        options = PageEffectId.entries.map { it to pageEffectName(it) },
         selected = s.pageEffect,
         onPick = vm::setPageEffect,
     )
     Text(
-        "Swipe home pages to preview. Slide = stock swipe; Fade = crossfade; Stack = card deck; Cube = 3D rotate; Depth = zoom back; Book = a page that peels and falls; Fall = the page drops away.",
+        stringResource(R.string.theme_motion_hint),
         color = LocalMadTheme.current.colors.muted,
         fontSize = 11.sp,
         modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
@@ -965,9 +1084,11 @@ private fun ThemeHomePage(vm: LauncherViewModel) {
     )
     SectionLabel(stringResource(R.string.settings_section_page_grid))
     val gridSizes = HomeLayout.PAGE_GRID_SIZES
-    SegmentedRow(gridSizes.map { "${it}×$it" }, gridSizes.indexOf(s.homeGridSize.let { HomeLayout.normalizeGridSize(it) })) { idx ->
+    val grid = s.homeGridSize.let { HomeLayout.normalizeGridSize(it) }
+    SegmentedRow(gridSizes.map { "${it}×$it" }, gridSizes.indexOf(grid)) { idx ->
         vm.setDefaultHomeGridSize(gridSizes[idx])
     }
+    HomeGridPreview(grid, theme.colors.primary)
     Text(
         stringResource(R.string.settings_page_grid_hint),
         color = LocalMadTheme.current.colors.muted,
@@ -1011,14 +1132,7 @@ private fun SurfaceShapeRow(
     val shown = if (selected == MenuShapeId.STYLE) settings.activeMenuShape() else selected
     Text(label, color = theme.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(
-            MenuShapeId.SQUARE to "8-bit",
-            MenuShapeId.STEPPED to "16-bit",
-            MenuShapeId.CHAMFER to "32-bit",
-            MenuShapeId.ROUND to "64-bit",
-            MenuShapeId.SQUIRCLE to "Paper",
-            MenuShapeId.SHARP to "Signal",
-        ).forEach { (id, name) ->
+        menuShapeChoices().forEach { (id, name) ->
             val on = shown == id
             val shape = settings.copy(menuShape = id, madLookChosen = true).menuOutline(18.dp)
             Column(
@@ -1042,10 +1156,48 @@ private fun SurfaceShapeRow(
     }
 }
 
+@Composable
 private fun IconShapeId.pickerLabel(): String = when (this) {
-    IconShapeId.STEPPED -> "16-bit"
-    IconShapeId.CHAMFER -> "32-bit"
-    else -> name.lowercase().replace('_', ' ')
+    IconShapeId.ROUNDED_SQUARE -> stringResource(R.string.settings_shape_rounded)
+    IconShapeId.SQUARE -> stringResource(R.string.settings_shape_square)
+    IconShapeId.SQUIRCLE -> stringResource(R.string.settings_shape_squircle)
+    IconShapeId.CIRCLE -> stringResource(R.string.settings_shape_circle)
+    IconShapeId.TEARDROP -> stringResource(R.string.settings_shape_teardrop)
+    IconShapeId.HEXAGON -> stringResource(R.string.settings_shape_hexagon)
+    IconShapeId.DIAMOND -> stringResource(R.string.settings_shape_diamond)
+    IconShapeId.STEPPED -> stringResource(R.string.settings_shape_stepped)
+    IconShapeId.CHAMFER -> stringResource(R.string.settings_shape_chamfer)
+    IconShapeId.ADAPTIVE -> stringResource(R.string.settings_shape_adaptive)
+}
+
+@Composable
+private fun menuShapeChoices(): List<Pair<MenuShapeId, String>> = listOf(
+    MenuShapeId.SQUARE to stringResource(R.string.mad_look_bit8_title),
+    MenuShapeId.STEPPED to stringResource(R.string.mad_look_bit16_title),
+    MenuShapeId.CHAMFER to stringResource(R.string.mad_look_bit32_title),
+    MenuShapeId.ROUND to stringResource(R.string.mad_look_bit64_title),
+    MenuShapeId.SQUIRCLE to stringResource(R.string.mad_look_paper_title),
+    MenuShapeId.SHARP to stringResource(R.string.mad_look_signal_title),
+)
+
+@Composable
+private fun borderName(id: LookBorderId): String = when (id) {
+    LookBorderId.PRESET -> stringResource(R.string.theme_border_preset)
+    LookBorderId.NONE -> stringResource(R.string.theme_border_none)
+    LookBorderId.HAIRLINE -> stringResource(R.string.theme_border_hairline)
+    LookBorderId.LINE -> stringResource(R.string.theme_border_line)
+    LookBorderId.ACCENT -> stringResource(R.string.theme_border_accent)
+}
+
+@Composable
+private fun pageEffectName(id: PageEffectId): String = when (id) {
+    PageEffectId.SLIDE -> stringResource(R.string.theme_motion_slide)
+    PageEffectId.FADE -> stringResource(R.string.theme_motion_fade)
+    PageEffectId.STACK -> stringResource(R.string.theme_motion_stack)
+    PageEffectId.CUBE -> stringResource(R.string.theme_motion_cube)
+    PageEffectId.DEPTH -> stringResource(R.string.theme_motion_depth)
+    PageEffectId.BOOK -> stringResource(R.string.theme_motion_book)
+    PageEffectId.FALL -> stringResource(R.string.theme_motion_fall)
 }
 
 @Composable
@@ -1352,6 +1504,12 @@ private fun FontsPage(vm: LauncherViewModel, onPickFont: () -> Unit) {
     val s = vm.appearanceDraft
     val path = s.fontPath
     val theme = LocalMadTheme.current
+    Text(
+        stringResource(R.string.theme_font_sample),
+        color = theme.colors.fg,
+        fontSize = 22.sp,
+        fontFamily = s.lookTypeface(),
+    )
     Text(
         stringResource(R.string.theme_font_hint),
         color = theme.colors.muted,
