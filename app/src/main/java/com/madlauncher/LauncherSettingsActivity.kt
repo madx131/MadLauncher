@@ -69,6 +69,13 @@ class LauncherSettingsActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        // The settings tree is recreated when appearance changes, so a Compose
+        // observer would see that rebuild as a return from Accessibility.
+        vm?.onNavShortcutA11yResume(this)
+    }
+
     override fun onDestroy() {
         if (isFinishing) vm?.closeSettings()
         super.onDestroy()
