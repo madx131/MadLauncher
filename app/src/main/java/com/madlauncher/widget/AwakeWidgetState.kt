@@ -38,3 +38,11 @@ data class CurrencyPair(val amount: String, val from: String, val to: String) {
         }
     }
 }
+
+/** Converter widget sub line: the source amount and currency first, then the time, so a narrow widget only cuts the time. */
+object ConverterWidgetLine {
+    fun sub(title: String, time: String?): String {
+        val pair = title.trim().let { if (it.endsWith("=")) it else "$it =" }.trim()
+        return if (time.isNullOrBlank()) pair else "$pair · $time"
+    }
+}

@@ -53,4 +53,10 @@ class ToolWidgetStateTest {
         assertEquals(CurrencyPair.DEFAULT, CurrencyPair.parse("abc|usd|eur"))
         assertEquals(CurrencyPair.DEFAULT, CurrencyPair.parse("1|usd"))
     }
+
+    @Test
+    fun converterSubLinePutsPairBeforeTime() {
+        assertEquals("1 USD = · 08:57", ConverterWidgetLine.sub("1 USD =", "08:57"))
+        assertEquals("1 USD =", ConverterWidgetLine.sub("1 USD =", null))
+    }
 }

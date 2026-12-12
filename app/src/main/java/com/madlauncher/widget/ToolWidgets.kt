@@ -148,10 +148,8 @@ class TranslateToolWidget : LastResultWidget(ToolApps.TRANSLATE, R.layout.tw_tra
 /** Last conversion plus a refresh button that fetches the rate again without opening MAD. */
 class CurrencyToolWidget : LastResultWidget(ToolApps.CURRENCY, R.layout.tw_currency, R.string.tw_hint_currency, 140) {
     override fun subLine(context: Context, last: ToolMemory.Last): String {
-        val title = last.title.removeSuffix(" =")
-        if (last.at <= 0L) return title
-        val time = DateFormat.getTimeFormat(context).format(Date(last.at))
-        return context.getString(R.string.tw_updated, time) + " · " + title
+        val time = if (last.at <= 0L) null else DateFormat.getTimeFormat(context).format(Date(last.at))
+        return ConverterWidgetLine.sub(last.title, time)
     }
 
     override fun decorate(context: Context, views: RemoteViews, last: ToolMemory.Last?) {
