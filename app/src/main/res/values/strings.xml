@@ -827,6 +827,12 @@
     <string name="tour_mock_dad">Dad</string>
     <string name="tour_mock_sam">Sam</string>
     <string name="tour_mock_whatsapp">WhatsApp</string>
+    <string name="tour_mock_chrome">Chrome</string>
+    <string name="tour_mock_contacts">Contacts</string>
+    <string name="tour_mock_phone">Phone</string>
+    <string name="tour_mock_friends">Friends</string>
+    <string name="tour_mock_family">Family</string>
+    <string name="tour_mock_members">4 people</string>
     <string name="tour_chat_online">online</string>
     <string name="tour_chat_hers">Are you coming for dinner tonight?</string>
     <string name="tour_chat_mine">On my way! 🙂</string>

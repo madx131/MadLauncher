@@ -188,7 +188,7 @@ private fun TourPage(card: TourCard, palette: GuidePalette, motion: Boolean) {
                     TourCard.Shortcut -> ShortcutScene(motion)
                     TourCard.NewPage -> NewsScene(motion)
                     TourCard.Docks -> DockScene(motion)
-                    TourCard.Shortcuts -> Shot(R.drawable.tour_shortcut, stringResource(card.title), palette)
+                    TourCard.Shortcuts -> ShortcutsScene(motion)
                     TourCard.Action -> Shot(R.drawable.tour_action, stringResource(card.title), palette) {
                         if (motion) SearchFinger(checks = false)
                     }
@@ -331,13 +331,23 @@ private fun DrawerIcons(palette: GuidePalette) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             icons.forEach { (art, label) ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                    Image(
-                        painter = painterResource(art),
-                        contentDescription = stringResource(label),
+                    // Each icon on a light tile, as the drawer shows them, so dark glyphs
+                    // such as the MAD Tools grid stay visible on the dark card.
+                    Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                    )
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFF2F4F3)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(art),
+                            contentDescription = stringResource(label),
+                            modifier = Modifier
+                                .size(if (art == R.drawable.ic_mad_tools) 30.dp else 48.dp)
+                                .clip(RoundedCornerShape(12.dp)),
+                        )
+                    }
                     Text(
                         stringResource(label),
                         color = palette.fg,

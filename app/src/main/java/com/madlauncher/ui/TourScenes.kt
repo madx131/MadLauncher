@@ -26,6 +26,11 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
@@ -37,6 +42,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -66,10 +74,11 @@ internal fun TourScene(
     motion: Boolean,
     millis: Int,
     still: Float,
+    maxPhoneWidth: Dp = 235.dp,
     content: @Composable BoxScope.(TourFrame, Float) -> FingerPath?,
 ) {
     val t = if (motion) loopClock(millis) else still
-    TourPhone { f ->
+    TourPhone(maxPhoneWidth = maxPhoneWidth) { f ->
         val path = content(f, t)
         if (motion && path != null) DrawFinger(path, t)
     }
@@ -1133,3 +1142,201 @@ internal fun a11yPath(): String = listOf(
     stringResource(R.string.tour_a11y_downloaded),
     stringResource(R.string.app_name),
 ).joinToString(" › ")
+
+// The "Shortcuts" page: a person, an app, and a group land on the home screen.
+
+private const val SHORTCUT_ROW_Y = 0.43f
+
+private fun hubRowY(index: Int): Float = 0.115f + index * 0.0735f
+
+private fun hubRowCenter(index: Int): Pair<Float, Float> = 0.5f to hubRowY(index) + 0.033f
+
+/** The Shortcuts maker hub, rows as IconMakerSheet lists them. */
+@Composable
+private fun MakerHub(f: TourFrame, alpha: Float, pressed: Int) {
+    if (alpha <= 0.01f) return
+    Block(f, 0f, 0f, 1f, 1f, Color(0xFFF7FAF9), 0f, alpha = alpha)
+    MockStatus(f)
+    Words(f, 0.06f, 0.05f, stringResource(R.string.icon_maker_title), 20f, Mock.ink, FontWeight.Bold, alpha = alpha)
+    val rows = listOf(
+        Icons.Outlined.Person to R.string.shortcut_kind_contacts,
+        Icons.Outlined.Groups to R.string.shortcut_kind_groups,
+        Icons.Outlined.Public to R.string.shortcut_kind_website,
+        Icons.Outlined.Folder to R.string.shortcut_kind_folders,
+        Icons.Outlined.Image to R.string.shortcut_kind_files,
+        Icons.Outlined.Settings to R.string.shortcut_kind_settings,
+        Icons.Outlined.Search to R.string.shortcut_search,
+    )
+    rows.forEachIndexed { i, (icon, label) ->
+        val y = hubRowY(i)
+        Block(f, 0.05f, y, 0.90f, 0.066f, if (pressed == i) Mock.teal.copy(alpha = 0.22f) else Color(0xFFE9EEEC), 12f, alpha = alpha)
+        Glyph(f, 0.10f, y + 0.019f, icon, 20f, Mock.ink, alpha)
+        Words(f, 0.21f, y + 0.02f, stringResource(label), 13f, Mock.ink, alpha = alpha, w = 0.7f)
+    }
+    Words(f, 0.06f, 0.655f, stringResource(R.string.shortcut_back), 12f, Mock.teal, alpha = alpha)
+}
+
+private fun listRowCenter(index: Int): Pair<Float, Float> = 0.5f to 0.15f + index * 0.085f + 0.0375f
+
+@Composable
+private fun MakerList(
+    f: TourFrame,
+    title: String,
+    rows: List<Triple<ImageVector, String, String?>>,
+    alpha: Float,
+    pressed: Int,
+) {
+    if (alpha <= 0.01f) return
+    Block(f, 0f, 0f, 1f, 1f, Color(0xFFF7FAF9), 0f, alpha = alpha)
+    MockStatus(f)
+    Words(f, 0.06f, 0.05f, stringResource(R.string.icon_maker_title), 20f, Mock.ink, FontWeight.Bold, alpha = alpha)
+    Words(f, 0.06f, 0.105f, title, 12f, Mock.muted, FontWeight.SemiBold, alpha = alpha, w = 0.88f)
+    rows.forEachIndexed { i, (icon, label, detail) ->
+        PickRow(f, 0.15f + i * 0.085f, icon, label, detail, alpha, i == pressed)
+    }
+    Words(f, 0.06f, 0.15f + rows.size * 0.085f + 0.02f, stringResource(R.string.shortcut_back), 12f, Mock.teal, alpha = alpha)
+}
+
+/** App drawer sheet the finger drags an app out of. [top] is where the sheet starts. */
+@Composable
+private fun MockDrawer(f: TourFrame, top: Float, alpha: Float, hideMaps: Boolean) {
+    if (alpha <= 0.01f) return
+    Block(f, 0f, top, 1f, 1f - top + 0.05f, Color(0xFFF4F8F7), 22f, alpha = alpha)
+    Block(f, 0.42f, top + 0.012f, 0.16f, 0.006f, Color(0xFFB8BFBD), shape = CircleShape, alpha = alpha)
+    Words(f, 0.06f, top + 0.03f, stringResource(R.string.drawer_title), 14f, Mock.ink, FontWeight.SemiBold, alpha = alpha)
+    val apps = listOf(
+        Triple(Icons.Outlined.PhotoCamera, Mock.blue, R.string.tour_mock_camera),
+        Triple(Icons.Outlined.Map, Mock.green, R.string.tour_mock_maps),
+        Triple(Icons.Outlined.Public, Mock.teal, R.string.tour_mock_chrome),
+        Triple(Icons.Outlined.Person, Mock.blue, R.string.tour_mock_contacts),
+    )
+    apps.forEachIndexed { i, (icon, tint, label) ->
+        if (i == 1 && hideMaps) return@forEachIndexed
+        MockIcon(f, 0.06f + i * 0.24f, top + 0.08f, icon, tint, stringResource(label), alpha = alpha)
+    }
+    val more = listOf(
+        Triple(Icons.Outlined.Schedule, Mock.blue, R.string.tour_mock_clock),
+        Triple(Icons.Outlined.CalendarMonth, Color(0xFF1A73E8), R.string.tour_mock_calendar),
+        Triple(Icons.Outlined.Image, Mock.orange, R.string.tour_mock_photos),
+        Triple(Icons.Outlined.Call, Mock.green, R.string.tour_mock_phone),
+    )
+    more.forEachIndexed { i, (icon, tint, label) ->
+        MockIcon(f, 0.06f + i * 0.24f, top + 0.20f, icon, tint, stringResource(label), alpha = alpha)
+    }
+}
+
+@Composable
+internal fun ShortcutsScene(motion: Boolean) = TourScene(motion, 24000, 0.985f, maxPhoneWidth = 180.dp) { f, t ->
+    // Person
+    val pHold0 = 0.02f
+    val pMenu = 0.065f
+    val pAdd = 0.105f
+    val pContacts = 0.16f
+    val pAlex = 0.215f
+    val pWhats = 0.27f
+    // App from the drawer
+    val dSwipe0 = 0.35f
+    val dSwipe1 = 0.40f
+    val dDrag0 = 0.43f
+    val dDrag1 = 0.50f
+    // Group
+    val gHold0 = 0.60f
+    val gMenu = 0.645f
+    val gAdd = 0.685f
+    val gGroups = 0.74f
+    val gFriends = 0.795f
+
+    val alexOn = on(t, pWhats + 0.03f)
+    val mapsOn = on(t, dDrag1)
+    val friendsOn = on(t, gFriends + 0.03f)
+
+    val drawerOpen = smooth(span(t, dSwipe0, dSwipe1)) * (1f - smooth(span(t, dDrag1 + 0.005f, dDrag1 + 0.05f)))
+    val drawerTop = 0.95f - 0.50f * drawerOpen
+    val mapsHome = 0.39f to SHORTCUT_ROW_Y + 0.035f
+    val dragP = smooth(span(t, dDrag0, dDrag1))
+    val dragging = t >= dDrag0 && t < dDrag1
+
+    val path = remember {
+        FingerPath()
+            .move(0.005f, 0.85f, 0.30f)
+            .hold(pHold0, pMenu - 0.005f, emptySpot.first, emptySpot.second)
+            .tap(pAdd, menuRow(MenuPage.Main, 3))
+            .tap(pContacts, hubRowCenter(0))
+            .tap(pAlex, listRowCenter(0))
+            .tap(pWhats, listRowCenter(2))
+            .move(0.33f, 0.80f, 0.70f)
+            .drag(dSwipe0, dSwipe1, 0.50f, 0.90f, 0.50f, 0.55f)
+            .drag(dDrag0, dDrag1, 0.30f, 0.565f, mapsHome.first, mapsHome.second)
+            .move(0.55f, 0.85f, 0.75f)
+            .hold(gHold0, gMenu - 0.005f, emptySpot.first, emptySpot.second)
+            .tap(gAdd, menuRow(MenuPage.Main, 3))
+            .tap(gGroups, hubRowCenter(1))
+            .tap(gFriends, listRowCenter(0))
+            .move(0.85f, 0.85f, 0.70f)
+    }
+
+    MockWallpaper()
+    MockStatus(f)
+    MockGlance(f)
+    MockHomeIcons(f)
+    val alex = stringResource(R.string.tour_mock_alex)
+    MockIcon(f, 0.08f, SHORTCUT_ROW_Y, Icons.Outlined.Person, Color.White, alex, bg = Mock.teal, alpha = alexOn, badge = WhatsGreen)
+    MockIcon(f, 0.32f, SHORTCUT_ROW_Y, Icons.Outlined.Map, Mock.green, stringResource(R.string.tour_mock_maps), alpha = mapsOn)
+    MockIcon(f, 0.56f, SHORTCUT_ROW_Y, Icons.Outlined.Groups, Mock.teal, stringResource(R.string.tour_mock_friends), bg = Color(0xFFE6F1EF), alpha = friendsOn)
+    MockDock(f)
+    MockNavBar(f)
+
+    HoldRing(emptySpot.first, emptySpot.second, if (t in pHold0..pMenu) span(t, pHold0, pMenu - 0.01f) else 0f)
+    HoldRing(emptySpot.first, emptySpot.second, if (t in gHold0..gMenu) span(t, gHold0, gMenu - 0.01f) else 0f)
+    val menu1 = on(t, pMenu) * (1f - on(t, pAdd + 0.025f))
+    val menu2 = on(t, gMenu) * (1f - on(t, gAdd + 0.025f))
+    val menu = maxOf(menu1, menu2)
+    Scrim(0.12f * menu)
+    MockMenu(f, MenuPage.Main, menu, if (pressing(t, pAdd) || pressing(t, gAdd)) 3 else -1)
+
+    // Person: hub, pick a person, open with WhatsApp.
+    MakerHub(f, window(t, pAdd + 0.025f, pContacts + 0.025f), if (pressing(t, pContacts)) 0 else -1)
+    MakerList(
+        f, stringResource(R.string.icon_maker_pick_contact),
+        listOf(
+            Triple(Icons.Outlined.Person, alex, null),
+            Triple(Icons.Outlined.Person, stringResource(R.string.tour_mock_dad), null),
+            Triple(Icons.Outlined.Person, stringResource(R.string.tour_mum), null),
+            Triple(Icons.Outlined.Person, stringResource(R.string.tour_mock_sam), null),
+        ),
+        window(t, pContacts + 0.025f, pAlex + 0.025f), if (pressing(t, pAlex)) 0 else -1,
+    )
+    MakerList(
+        f, stringResource(R.string.shortcut_open_with) + "  ·  " + alex,
+        listOf(
+            Triple(Icons.Outlined.Call, stringResource(R.string.icon_maker_call), null),
+            Triple(Icons.Outlined.ChatBubble, stringResource(R.string.icon_maker_message), null),
+            Triple(Icons.Outlined.ChatBubble, stringResource(R.string.tour_mock_whatsapp), null),
+            Triple(Icons.Outlined.Videocam, stringResource(R.string.icon_maker_video), null),
+        ),
+        window(t, pAlex + 0.025f, pWhats + 0.03f), if (pressing(t, pWhats)) 2 else -1,
+    )
+
+    // App: swipe up the drawer and drag Maps onto the page.
+    if (drawerOpen > 0.01f) {
+        Scrim(0.15f * drawerOpen)
+        MockDrawer(f, drawerTop, 1f, hideMaps = dragging)
+    }
+    if (dragging) {
+        val x = lerp(0.30f, mapsHome.first, dragP)
+        val y = lerp(0.565f, mapsHome.second, dragP)
+        MockIcon(f, x - 0.07f, y - 0.035f, Icons.Outlined.Map, Mock.green, "", alpha = 0.9f)
+    }
+
+    // Group: hub, Groups, Friends.
+    MakerHub(f, window(t, gAdd + 0.025f, gGroups + 0.025f), if (pressing(t, gGroups)) 1 else -1)
+    MakerList(
+        f, stringResource(R.string.shortcut_kind_groups),
+        listOf(
+            Triple(Icons.Outlined.Groups, stringResource(R.string.tour_mock_friends), stringResource(R.string.tour_mock_whatsapp)),
+            Triple(Icons.Outlined.Groups, stringResource(R.string.tour_mock_family), stringResource(R.string.tour_mock_members)),
+        ),
+        window(t, gGroups + 0.025f, gFriends + 0.03f), if (pressing(t, gFriends)) 0 else -1,
+    )
+    if (motion) path else null
+}

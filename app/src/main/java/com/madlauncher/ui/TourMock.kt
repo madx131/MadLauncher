@@ -110,10 +110,11 @@ internal object Mock {
 @Composable
 internal fun TourPhone(
     modifier: Modifier = Modifier,
+    maxPhoneWidth: Dp = 235.dp,
     content: @Composable BoxScope.(TourFrame) -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val width = minOf(maxWidth, 235.dp)
+        val width = minOf(maxWidth, maxPhoneWidth)
         val height = width * 2f
         val frame = TourFrame(width, height, LocalDensity.current.fontScale)
         CompositionLocalProvider(LocalTourFrame provides frame) {
