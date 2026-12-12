@@ -270,7 +270,7 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
         }
     }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
+    Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             AiIconButton(Icons.AutoMirrored.Outlined.ArrowBack, "Back", onClick = onBack)
             AiAvatar(a.avatar, a.color, size = 34)
@@ -966,7 +966,7 @@ private fun SkillEditScreen(skillId: String?, onBack: () -> Unit) {
     var body by remember { mutableStateOf(existing?.instructions.orEmpty()) }
     Column(Modifier.fillMaxSize()) {
         TopBar(if (existing == null) "New skill" else "Edit skill", onBack)
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AiField(name, "Name, e.g. Packing list") { name = it }
             AiField(description, "When to use it (one line)") { description = it }
             AiField(body, "Instructions the agent follows", singleLine = false, minHeight = 220) { body = it }

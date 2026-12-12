@@ -44,6 +44,18 @@ class AiAssistantTest {
     }
 
     @Test
+    fun parsesFunctionCallSyntax() {
+        val call = ToolProtocol.parse("flashlight(on: true)", setOf("flashlight"))!!
+        assertEquals("flashlight", call.name)
+        assertEquals(true, call.args.getBoolean("on"))
+        val alarm = ToolProtocol.parse("Sure! set_alarm(hour=7, minute=30, label=\"gym, early\")", setOf("set_alarm"))!!
+        assertEquals(7, alarm.args.getInt("hour"))
+        assertEquals("gym, early", alarm.args.getString("label"))
+        assertEquals("Sure!", alarm.before)
+        assertNull(ToolProtocol.parse("I like print(x) a lot", setOf("flashlight")))
+    }
+
+    @Test
     fun ignoresUnknownToolsAndProse() {
         assertNull(ToolProtocol.parse("""{"tool": "rm_rf", "args": {}}""", known))
         assertNull(ToolProtocol.parse("Sure, here is a set {of} braces.", known))

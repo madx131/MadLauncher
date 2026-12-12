@@ -40,6 +40,8 @@ interface AgentTool {
     val needsConfirm: Boolean
     /** Short line for the confirm dialog, e.g. "Set an alarm for 07:30". */
     fun describe(args: JSONObject): String = name + " " + args.toString()
+    /** A sample request and the JSON args, used as a few-shot example in the prompt. */
+    val example: Pair<String, String>? get() = null
     suspend fun run(ctx: ToolContext, args: JSONObject): String
 }
 
@@ -154,6 +156,7 @@ object InternetTools {
 
     object WebSearch : AgentTool {
         override val name = "web_search"
+        override val example = "what's the weather in Paris today?" to """{"query": "weather Paris today"}"""
         override val description = "Search the web (DuckDuckGo). Returns titles, links and snippets."
         override val params = listOf(ToolParam("query", "string", "what to search for"))
         override val needsConfirm = false
@@ -220,6 +223,7 @@ object PhoneTools {
 
     object OpenApp : AgentTool {
         override val name = "open_app"
+        override val example = "open the camera" to """{"name": "Camera"}"""
         override val description = "Open an installed app by its name."
         override val params = listOf(ToolParam("name", "string", "app name, e.g. Camera"))
         override val needsConfirm = true
@@ -243,6 +247,7 @@ object PhoneTools {
 
     object SetAlarm : AgentTool {
         override val name = "set_alarm"
+        override val example = "wake me at 6:45" to """{"hour": 6, "minute": 45}"""
         override val description = "Set an alarm in the clock app."
         override val params = listOf(
             ToolParam("hour", "number", "0-23"),
@@ -309,6 +314,7 @@ object PhoneTools {
 
     object Flashlight : AgentTool {
         override val name = "flashlight"
+        override val example = "turn on the flashlight" to """{"on": true}"""
         override val description = "Turn the flashlight on or off."
         override val params = listOf(ToolParam("on", "boolean", "true for on, false for off"))
         override val needsConfirm = true
@@ -405,6 +411,7 @@ object PhoneTools {
 
     object BatteryStatus : AgentTool {
         override val name = "battery_status"
+        override val example = "how much battery do I have?" to "{}"
         override val description = "Read battery level and charging state."
         override val params = emptyList<ToolParam>()
         override val needsConfirm = false

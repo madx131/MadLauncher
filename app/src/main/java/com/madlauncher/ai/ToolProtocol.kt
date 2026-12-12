@@ -14,20 +14,28 @@ object ToolProtocol {
     const val RESULT_PREFIX = "TOOL_RESULT"
 
     fun instructions(tools: List<AgentTool>): String = buildString {
-        append("You can use tools. To use one, reply with ONLY one JSON object and nothing else, for example:\n")
-        append("{\"tool\": \"").append(tools.firstOrNull()?.name ?: "tool_name").append("\", \"args\": {")
-        tools.firstOrNull()?.params?.firstOrNull()?.let { append("\"").append(it.name).append("\": \"...\"") }
-        append("}}\n")
-        append("You then get a message that starts with ").append(RESULT_PREFIX).append(". Use it to answer the user in plain words, or call another tool. ")
-        append("Only use a tool when it helps. Never make up tool results. If the user only chats, just answer.\n")
-        append("Tools:\n")
+        append("# Tools\n")
+        append("You are allowed to act on this phone and the web with the tools below; the user turned them on for you. ")
+        append("When the user's request needs a tool, reply with ONLY one JSON object, no other words:\n")
+        append("{\"tool\": \"<name>\", \"args\": {...}}\n")
+        val examples = tools.mapNotNull { t -> t.example?.let { t.name to it } }.take(3)
+        if (examples.isNotEmpty()) {
+            append("Examples:\n")
+            examples.forEach { (name, ex) ->
+                append("User: ").append(ex.first).append('\n')
+                append("Assistant: {\"tool\": \"").append(name).append("\", \"args\": ").append(ex.second).append("}\n")
+            }
+        }
+        append("After the tool runs you get a message that starts with ").append(RESULT_PREFIX).append(". Then answer the user in plain words, or call another tool. ")
+        append("If no tool is needed, just answer. Never make up tool results.\n")
+        append("Available tools:\n")
         tools.forEach { t ->
-            append("- ").append(t.name).append('(')
-            append(t.params.joinToString(", ") { p -> p.name + (if (p.required) "" else "?") + ": " + p.type })
-            append("): ").append(t.description)
+            append("- ").append(t.name).append(": ").append(t.description)
             if (t.params.isNotEmpty()) {
-                append(" Args: ")
-                append(t.params.joinToString("; ") { p -> p.name + " = " + p.description })
+                append(" args: ")
+                append(t.params.joinToString("; ") { p -> p.name + " (" + p.type + (if (p.required) "" else ", optional") + ") " + p.description })
+            } else {
+                append(" args: none, use {}")
             }
             append('\n')
         }
@@ -53,7 +61,44 @@ object ToolProtocol {
             }
             i = text.indexOf('{', i + 1)
         }
-        return null
+        return parseCallSyntax(text, known)
+    }
+
+    /** Small models sometimes write name(arg: value, arg2 = "x") instead of JSON. */
+    private fun parseCallSyntax(text: String, known: Set<String>): ToolCall? {
+        val m = Regex("""(?<![A-Za-z0-9_])([a-z_]+)\s*\(([^()]*)\)""").findAll(text).firstOrNull { it.groupValues[1] in known } ?: return null
+        val args = JSONObject()
+        splitArgs(m.groupValues[2]).forEach { part ->
+            val sep = part.indexOfFirst { it == ':' || it == '=' }
+            if (sep <= 0) return@forEach
+            val key = part.substring(0, sep).trim().trim('"', '\'')
+            val raw = part.substring(sep + 1).trim()
+            val value: Any = when {
+                raw.equals("true", true) -> true
+                raw.equals("false", true) -> false
+                raw.toLongOrNull() != null -> raw.toLong()
+                raw.toDoubleOrNull() != null -> raw.toDouble()
+                else -> raw.trim('"', '\'')
+            }
+            if (key.isNotEmpty()) args.put(key, value)
+        }
+        return ToolCall(m.groupValues[1], args, text.substring(0, m.range.first).trim())
+    }
+
+    private fun splitArgs(s: String): List<String> {
+        val out = mutableListOf<String>()
+        val cur = StringBuilder()
+        var quote: Char? = null
+        for (c in s) {
+            when {
+                quote != null -> { cur.append(c); if (c == quote) quote = null }
+                c == '"' || c == '\'' -> { quote = c; cur.append(c) }
+                c == ',' -> { out += cur.toString(); cur.setLength(0) }
+                else -> cur.append(c)
+            }
+        }
+        if (cur.isNotBlank()) out += cur.toString()
+        return out
     }
 
     private fun fromJson(o: JSONObject, known: Set<String>): ToolCall? {

@@ -28,6 +28,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -50,6 +55,24 @@ internal object AiColors {
 }
 
 internal val AiCorner = RoundedCornerShape(16.dp)
+
+/**
+ * MAD Tools draws edge to edge, so the keyboard covers the page instead of resizing it.
+ * Pads the bottom by only the part of the keyboard that overlaps this element.
+ */
+@Composable
+internal fun Modifier.keyboardAware(): Modifier {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val imeBottom = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(density)
+    val root = androidx.compose.ui.platform.LocalView.current.rootView
+    var below by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val pad = (imeBottom - below).coerceAtLeast(0)
+    return this
+        .then(Modifier.onGloballyPositioned { c ->
+            below = (root.height - c.boundsInWindow().bottom).toInt().coerceAtLeast(0)
+        })
+        .padding(bottom = with(density) { pad.toDp() })
+}
 internal val AiSmallCorner = RoundedCornerShape(12.dp)
 
 @Composable

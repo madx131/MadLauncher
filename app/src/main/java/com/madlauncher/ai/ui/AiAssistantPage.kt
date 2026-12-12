@@ -68,7 +68,7 @@ import com.madlauncher.ai.AiServices
 fun AiAssistantPage(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(context.aiMode) }
-    Column(modifier = modifier.fillMaxSize()) {
+    Column(modifier = modifier.fillMaxSize().keyboardAware()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
