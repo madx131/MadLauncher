@@ -38,13 +38,16 @@ import com.madlauncher.tool.ToolApps
 import com.madlauncher.tool.ToolCatalog
 
 private enum class TourCard {
-    Menu, Glance, Docks, Shortcuts, Action, Bangs, Checks, Tools, Nav, Gestures, Themes,
+    Menu, Wallpaper, Widgets, Note, Shortcut, NewPage, Docks, Shortcuts, Action, Bangs, Checks, Tools, Nav, Gestures, Themes,
 }
 
 private val CheckGreen = Color(0xFF1DB954)
 private val CheckBlue = Color(0xFF2196F3)
 
-/** About tour. Pictures are captures of MAD. Pages turn like a book. */
+/**
+ * About tour. Each long-press menu item, bangs, checks, tools, and nav shortcuts play
+ * as a small phone scene with a finger; the rest are captures of MAD. Pages turn like a book.
+ */
 @Composable
 fun FeatureTour(
     palette: GuidePalette,
@@ -109,7 +112,11 @@ fun FeatureTour(
 private val TourCard.title: Int
     get() = when (this) {
         TourCard.Menu -> R.string.tour_pages_title
-        TourCard.Glance -> R.string.tour_glance_title
+        TourCard.Wallpaper -> R.string.tour_wallpaper_title
+        TourCard.Widgets -> R.string.tour_widgets_title
+        TourCard.Note -> R.string.tour_note_page_title
+        TourCard.Shortcut -> R.string.tour_shortcut_page_title
+        TourCard.NewPage -> R.string.tour_newpage_title
         TourCard.Docks -> R.string.tour_docks_title
         TourCard.Shortcuts -> R.string.tour_shortcuts_title
         TourCard.Action -> R.string.tour_action_title
@@ -124,7 +131,11 @@ private val TourCard.title: Int
 private val TourCard.body: Int
     get() = when (this) {
         TourCard.Menu -> R.string.tour_pages_body
-        TourCard.Glance -> R.string.tour_glance_body
+        TourCard.Wallpaper -> R.string.tour_wallpaper_body
+        TourCard.Widgets -> R.string.tour_widgets_body
+        TourCard.Note -> R.string.tour_note_page_body
+        TourCard.Shortcut -> R.string.tour_shortcut_page_body
+        TourCard.NewPage -> R.string.tour_newpage_body
         TourCard.Docks -> R.string.tour_docks_body
         TourCard.Shortcuts -> R.string.tour_shortcuts_body
         TourCard.Action -> R.string.tour_action_body
@@ -170,23 +181,21 @@ private fun TourPage(card: TourCard, palette: GuidePalette, motion: Boolean) {
                 .widthIn(max = if (card == TourCard.Themes) 840.dp else if (wide) 560.dp else 420.dp)
             Box(artModifier) {
                 when (card) {
-                    TourCard.Menu -> Shot(R.drawable.tour_menu, stringResource(card.title), palette)
-                    TourCard.Glance -> Shot(R.drawable.tour_glance, stringResource(card.title), palette) {
-                        if (motion) GlanceFinger()
-                    }
-                    TourCard.Docks -> DockShots(palette)
+                    TourCard.Menu -> MenuScene(motion)
+                    TourCard.Wallpaper -> WallpaperScene(motion)
+                    TourCard.Widgets -> WidgetsScene(motion)
+                    TourCard.Note -> NoteScene(motion)
+                    TourCard.Shortcut -> ShortcutScene(motion)
+                    TourCard.NewPage -> NewsScene(motion)
+                    TourCard.Docks -> DockScene(motion)
                     TourCard.Shortcuts -> Shot(R.drawable.tour_shortcut, stringResource(card.title), palette)
                     TourCard.Action -> Shot(R.drawable.tour_action, stringResource(card.title), palette) {
                         if (motion) SearchFinger(checks = false)
                     }
-                    TourCard.Bangs -> Shot(R.drawable.tour_bangs, stringResource(card.title), palette) {
-                        if (motion) SearchFinger(checks = false)
-                    }
-                    TourCard.Checks -> Shot(R.drawable.tour_checks, stringResource(card.title), palette) {
-                        if (motion) SearchFinger(checks = true)
-                    }
-                    TourCard.Tools -> Shot(R.drawable.tour_tools, stringResource(card.title), palette)
-                    TourCard.Nav -> Shot(R.drawable.tour_nav, stringResource(card.title), palette)
+                    TourCard.Bangs -> BangsScene(motion)
+                    TourCard.Checks -> ChecksScene(motion)
+                    TourCard.Tools -> ToolsScene(motion)
+                    TourCard.Nav -> NavScene(motion)
                     TourCard.Gestures -> Shot(R.drawable.tour_gestures, stringResource(card.title), palette) {
                         if (motion) GestureFinger()
                     }
@@ -196,9 +205,17 @@ private fun TourPage(card: TourCard, palette: GuidePalette, motion: Boolean) {
         }
         when (card) {
             TourCard.Menu -> MenuLegend(palette)
+            TourCard.Docks -> PathNote(stringResource(R.string.tour_path_label), dockPath(), palette)
             TourCard.Shortcuts -> DrawerIcons(palette)
-            TourCard.Checks -> CheckLegend(palette)
+            TourCard.Checks -> {
+                CheckLegend(palette)
+                PathNote(stringResource(R.string.tour_path_label), stringResource(R.string.tour_checks_where), palette)
+            }
             TourCard.Tools -> ToolLegend(palette)
+            TourCard.Nav -> {
+                PathNote(stringResource(R.string.tour_path_label), navPath(), palette)
+                PathNote(stringResource(R.string.tour_nav_grant_label), a11yPath(), palette)
+            }
             else -> Unit
         }
     }
@@ -238,21 +255,20 @@ private fun Shot(
     }
 }
 
+/** A settings path under a scene, so the words can be read without the animation. */
 @Composable
-private fun DockShots(palette: GuidePalette) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Shot(
-            R.drawable.tour_dock,
-            stringResource(R.string.tour_docks_title),
-            palette,
-            stringResource(R.string.tour_dock_hidden),
-        )
-        Shot(
-            R.drawable.tour_dock_row,
-            stringResource(R.string.tour_dock_shown),
-            palette,
-            stringResource(R.string.tour_dock_shown),
-        )
+private fun PathNote(label: String, path: String, palette: GuidePalette) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.card)
+            .border(1.dp, palette.line, RoundedCornerShape(14.dp))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(label, color = palette.muted, fontSize = 12.sp)
+        Text(path, color = palette.fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -428,7 +444,7 @@ private fun ToolLegend(palette: GuidePalette) {
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    stringResource(tool.label),
+                    stringResource(if (tool.id == ToolApps.DUCK) R.string.tour_tool_ai_name else tool.label),
                     color = palette.fg,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,

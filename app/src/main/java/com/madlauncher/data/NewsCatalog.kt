@@ -47,6 +47,8 @@ object NewsCatalog {
 
     val catalog: List<NewsProvider> = listOf(
         NewsProvider("google", "Google News", "com.google.android.apps.magazines"),
+        // DuckDuckGo's own news: their blog feed. Search news (duckduckgo.com/news.js) needs a session token and is not a feed.
+        NewsProvider("duckduckgo", "DuckDuckGo Blog", rssUrl = "https://spreadprivacy.com/rss/"),
         NewsProvider("bbc", "BBC News", "bbc.mobile.news.ww", "https://feeds.bbci.co.uk/news/rss.xml", listOf("GB")),
         NewsProvider("cnn", "CNN", "com.cnn.mobile.android.phone", "https://rss.cnn.com/rss/edition.rss", listOf("US")),
         NewsProvider("reuters", "Reuters", "com.thomsonreuters.reuters", "https://www.reutersagency.com/feed/?best-topics=world&post_type=best"),

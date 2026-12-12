@@ -45,7 +45,7 @@ fun tourMotionEnabled(): Boolean {
 }
 
 @Composable
-private fun loopClock(millis: Int): Float {
+internal fun loopClock(millis: Int): Float {
     val tick = rememberInfiniteTransition(label = "tour-finger")
     val t by tick.animateFloat(
         initialValue = 0f,
@@ -56,20 +56,20 @@ private fun loopClock(millis: Int): Float {
     return t
 }
 
-private fun span(t: Float, start: Float, end: Float): Float {
+internal fun span(t: Float, start: Float, end: Float): Float {
     if (end <= start) return 0f
     return ((t - start) / (end - start)).coerceIn(0f, 1f)
 }
 
-private fun smooth(p: Float): Float {
+internal fun smooth(p: Float): Float {
     val x = p.coerceIn(0f, 1f)
     return x * x * (3f - 2f * x)
 }
 
-private fun lerp(a: Float, b: Float, p: Float) = a + (b - a) * p
+internal fun lerp(a: Float, b: Float, p: Float) = a + (b - a) * p
 
 @Composable
-private fun BoxScope.FingerAt(x: Float, y: Float, pressed: Boolean) {
+internal fun BoxScope.FingerAt(x: Float, y: Float, pressed: Boolean) {
     Canvas(
         Modifier
             .align(androidx.compose.ui.Alignment.TopStart)
@@ -217,4 +217,66 @@ fun BoxScope.SearchFinger(checks: Boolean) {
         val y = lerp(0.2f, 0.90f, approach).let { if (t < 0.32f) it else 0.90f }
         FingerAt(x, y, pressed = t in 0.30f..0.84f)
     }
+}
+
+/** Keyframes for the tour finger: moves, taps, holds, and drags on a 0..1 loop. */
+internal class FingerPath {
+    private class Key(val t: Float, val x: Float, val y: Float, val down: Boolean)
+
+    private val keys = mutableListOf<Key>()
+
+    fun move(t: Float, x: Float, y: Float): FingerPath {
+        keys += Key(t, x, y, false)
+        return this
+    }
+
+    fun move(t: Float, p: Pair<Float, Float>) = move(t, p.first, p.second)
+
+    fun tap(t: Float, x: Float, y: Float): FingerPath {
+        keys += Key(t - 0.025f, x, y, false)
+        keys += Key(t, x, y, true)
+        keys += Key(t + 0.02f, x, y, true)
+        keys += Key(t + 0.03f, x, y, false)
+        return this
+    }
+
+    fun tap(t: Float, p: Pair<Float, Float>) = tap(t, p.first, p.second)
+
+    fun hold(t0: Float, t1: Float, x: Float, y: Float): FingerPath {
+        keys += Key(t0 - 0.025f, x, y, false)
+        keys += Key(t0, x, y, true)
+        keys += Key(t1, x, y, true)
+        keys += Key(t1 + 0.01f, x, y, false)
+        return this
+    }
+
+    fun drag(t0: Float, t1: Float, x0: Float, y0: Float, x1: Float, y1: Float): FingerPath {
+        keys += Key(t0 - 0.025f, x0, y0, false)
+        keys += Key(t0, x0, y0, true)
+        keys += Key(t1, x1, y1, true)
+        keys += Key(t1 + 0.01f, x1, y1, false)
+        return this
+    }
+
+    /** Where the finger is at [t], or null while it is off the phone. */
+    fun sample(t: Float): Triple<Float, Float, Boolean>? {
+        if (keys.isEmpty()) return null
+        val sorted = keys.sortedBy { it.t }
+        val first = sorted.first()
+        val last = sorted.last()
+        if (t < first.t - 0.03f || t > last.t + 0.04f) return null
+        if (t <= first.t) return Triple(first.x, first.y, false)
+        if (t >= last.t) return Triple(last.x, last.y, false)
+        val next = sorted.indexOfFirst { it.t > t }
+        val a = sorted[next - 1]
+        val b = sorted[next]
+        val p = smooth(span(t, a.t, b.t))
+        return Triple(lerp(a.x, b.x, p), lerp(a.y, b.y, p), a.down && b.down)
+    }
+}
+
+@Composable
+internal fun BoxScope.DrawFinger(path: FingerPath, t: Float) {
+    val at = path.sample(t) ?: return
+    FingerAt(at.first, at.second, at.third)
 }
