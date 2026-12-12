@@ -190,7 +190,7 @@
     <string name="action_box_common_addon_reminder">напоминание</string>
     <string name="action_box_common_addon_schedule">новое событие</string>
     <string name="action_box_common_addon_translate">перевод</string>
-    <string name="action_box_common_addon_ai">спросить ИИ</string>
+    <string name="action_box_common_addon_ai">ИИ-ассистент</string>
     <string name="action_box_common_addon_open">Enter открывает</string>
     <string name="action_box_common_addon_post">публикация</string>
     <string name="action_box_command_help_sub">help и пробел. Меню справки находится в настройках Action Box.</string>
@@ -270,7 +270,7 @@
     <string name="action_box_kind_go">/g Перейти</string>
     <string name="action_box_kind_notes">Примечания</string>
     <string name="action_box_kind_translate">Переводить</string>
-    <string name="action_box_kind_ai">Спросите ИИ</string>
+    <string name="action_box_kind_ai">ИИ-ассистент</string>
     <string name="action_box_kind_games">games  Игры</string>
     <string name="action_box_kind_sticky">/с липкий</string>
     <string name="action_box_kind_help">/ч Помощь</string>
@@ -368,6 +368,8 @@
     <string name="action_box_tool_temp">Температура</string>
     <string name="action_box_tool_measure">Меры</string>
     <string name="action_box_tool_pressure">Давление</string>
+    <string name="tool_duck">ИИ-ассистент</string>
+    <string name="tool_ask">ИИ-ассистент</string>
     <string name="action_box_bangs">Bangs</string>
     <string name="action_box_all_bangs">Все bangs</string>
     <string name="action_box_all_bangs_sub">Поиск по полному списку</string>
@@ -468,7 +470,7 @@
     <string name="translate_chip_from">from %1$s</string>
     <string name="translate_compose_banner">Перевести — введите текст, затем выберите приложение</string>
     <string name="notes_compose_banner">Примечание. Введите текст, затем выберите приложение.</string>
-    <string name="ai_compose_banner">Задайте вопрос ИИ — введите свой вопрос, затем выберите помощника</string>
+    <string name="ai_compose_banner">ИИ-ассистент — введите вопрос и нажмите Enter (первый помощник в списке)</string>
     <string name="nav_compose_banner">Go — введите место, затем выберите Maps или Waze.</string>
     <string name="go_via_app">Маршрут → %1$s</string>
     <string name="note_in_app">Заметка в %1$s</string>
@@ -658,6 +660,7 @@
     <string name="setup_done">Готово</string>
     <string name="setup_title">Настройка лаунчера</string>
     <string name="setup_welcome_title">Настройка MAD</string>
+    <string name="tour_tools_body">ИИ-ассистент — все чат-боты в одном месте, плюс ИИ прямо на телефоне.</string>
     <string name="setup_welcome_body">Короткая настройка: разрешения, которые нужны главному экрану, затем стиль и форма значка. Геолокация, SMS и доступ к использованию сюда не входят. Функция спросит, если они понадобятся.</string>
     <string name="setup_step_actionbox">Action Box</string>
     <string name="setup_actionbox_body">Action Box is the search field on home. Type to find apps, people, DuckDuckGo ! shortcuts, and instant answers. Space on an app locks search into that app — then type and press Enter.</string>
@@ -787,15 +790,15 @@
     <string name="help_social_desc">Меню показывает социальные приложения, чтобы выбрать одно и открыть окно записи. post и пробел берут первое. x показывает Открыть, Поиск и Запись. !x открывает сайт.</string>
     <string name="help_contact_lookup_label">Свяжитесь, затем действуйте</string>
     <string name="help_contact_lookup_desc">Введите &amp; или «Контакт», затем «Пробел» — выберите человека, затем приложение, чтобы отправить сообщение или позвонить.</string>
-    <string name="help_group_label">Спросите AI-ассистента</string>
+    <string name="help_group_label">ИИ-ассистент</string>
     <string name="help_group_desc">Меню показывает приложения ИИ. ai и пробел берут первое в списке. Также ask ai.</string>
-    <string name="ask_ai_via">СПРОСИТЕ ИИ ЧЕРЕЗ</string>
+    <string name="ask_ai_via">ИИ-АССИСТЕНТ ЧЕРЕЗ</string>
     <string name="no_ai_assistants">Искусственный интеллект-помощники не найдены. Установите ChatGPT, Gemini, Claude, Copilot или аналогичные.</string>
     <string name="ask_ai_app">Спросить %1$s</string>
     <string name="open_ai_app">Открыть %1$s</string>
     <string name="type_ai_prompt">Введите вопрос после ?</string>
     <string name="ai_prompt_preview">«%1$s»</string>
-    <string name="placeholder_ask_ai">Спросите ИИ… введите свой вопрос</string>
+    <string name="placeholder_ask_ai">ИИ-ассистент… введите свой вопрос</string>
     <string name="contact_lookup_banner">Найдите контакт, затем напишите сообщение или позвоните</string>
     <string name="contact_lookup_pick_app">%1$s — выбрать сообщение или позвонить в приложение</string>
     <string name="contact_lookup_recents">Контакты</string>

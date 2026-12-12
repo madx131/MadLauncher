@@ -72,7 +72,7 @@ object CommandDetector {
     /** Drop a leading "to " so `/g to paris` and `go to paris` both destine paris. */
     fun stripNavToPrefix(dest: String): String = dest.replace(navToPrefix, "").trim()
 
-    private val askAiRegex = Regex("^(ask\\s+ai(?:\\s+assistant)?|ai)\\b\\s*(.*)$", RegexOption.IGNORE_CASE)
+    private val askAiRegex = Regex("^(ask\\s+ai(?:\\s+assistant)?|ai(?:\\s+assistant)?)\\b\\s*(.*)$", RegexOption.IGNORE_CASE)
 
     fun isPhoneLike(s: String): Boolean {
         val digits = s.filter { it.isDigit() }

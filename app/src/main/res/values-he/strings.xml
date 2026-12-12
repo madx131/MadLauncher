@@ -190,7 +190,7 @@
     <string name="action_box_common_addon_reminder">תזכורת</string>
     <string name="action_box_common_addon_schedule">אירוע חדש</string>
     <string name="action_box_common_addon_translate">תרגם</string>
-    <string name="action_box_common_addon_ai">שאל AI</string>
+    <string name="action_box_common_addon_ai">עוזר AI</string>
     <string name="action_box_common_addon_open">Enter לפתיחה</string>
     <string name="action_box_common_addon_post">פרסום</string>
     <string name="action_box_command_help_sub">help ואז רווח. תפריט העזרה נמצא בהגדרות Action Box.</string>
@@ -270,7 +270,7 @@
     <string name="action_box_kind_go">/g עבור</string>
     <string name="action_box_kind_notes">הערות</string>
     <string name="action_box_kind_translate">תרגם</string>
-    <string name="action_box_kind_ai">שאל AI</string>
+    <string name="action_box_kind_ai">עוזר AI</string>
     <string name="action_box_kind_games">games  משחקים</string>
     <string name="action_box_kind_sticky">/s Sticky</string>
     <string name="action_box_kind_help">/h עזרה</string>
@@ -368,6 +368,8 @@
     <string name="action_box_tool_temp">טמפרטורה</string>
     <string name="action_box_tool_measure">מידה</string>
     <string name="action_box_tool_pressure">לחץ</string>
+    <string name="tool_duck">עוזר AI</string>
+    <string name="tool_ask">עוזר AI</string>
     <string name="action_box_bangs">Bangs</string>
     <string name="action_box_all_bangs">כל ה-bangs</string>
     <string name="action_box_all_bangs_sub">חיפוש ברשימה המלאה</string>
@@ -468,7 +470,7 @@
     <string name="translate_chip_from">from %1$s</string>
     <string name="translate_compose_banner">תרגם — הקלד טקסט, ואז בחר אפליקציה</string>
     <string name="notes_compose_banner">הערה — הקלד טקסט, ואז בחר אפליקציה</string>
-    <string name="ai_compose_banner">שאל AI — הקלד את השאלה שלך, ואז בחר עוזר</string>
+    <string name="ai_compose_banner">עוזר AI — הקלד את השאלה שלך, ואז Enter (העוזר הראשון ברשימה)</string>
     <string name="nav_compose_banner">עבור — הקלד מקום, ואז בחר Maps או Waze</string>
     <string name="go_via_app">נווט → %1$s</string>
     <string name="note_in_app">פתק ב-%1$s</string>
@@ -658,6 +660,7 @@
     <string name="setup_done">סיום</string>
     <string name="setup_title">הגדרת משגר</string>
     <string name="setup_welcome_title">הגדרת MAD</string>
+    <string name="tour_tools_body">עוזר AI הוא כל הצ\'אטבוטים במקום אחד, וגם AI שרץ בטלפון.</string>
     <string name="setup_welcome_body">הגדרה קצרה: ההרשאות שמסך הבית באמת צריך, ואז סגנון וצורת סמל. מיקום, SMS וגישה לשימוש לא חלק מזה. תכונה תבקש אם היא צריכה אותן.</string>
     <string name="setup_step_actionbox">Action Box</string>
     <string name="setup_actionbox_body">Action Box is the search field on home. Type to find apps, people, DuckDuckGo ! shortcuts, and instant answers. Space on an app locks search into that app — then type and press Enter.</string>
@@ -787,15 +790,15 @@
     <string name="help_social_desc">התפריט מציג את האפליקציות החברתיות כדי לבחור אחת ולפתוח את חלון הכתיבה. post ואז רווח משתמש בראשונה. x מציג פתיחה, חיפוש ופרסום. !x פותח את האתר.</string>
     <string name="help_contact_lookup_label">איש קשר ואז פעולה</string>
     <string name="help_contact_lookup_desc">הקלד &amp; או צור קשר ואז רווח — בחר אדם ולאחר מכן אפליקציה להודעה או להתקשר.</string>
-    <string name="help_group_label">שאל את עוזר הבינה המלאכותית</string>
+    <string name="help_group_label">עוזר AI</string>
     <string name="help_group_desc">התפריט מציג אפליקציות בינה מלאכותית. ai ואז רווח משתמש בראשונה ברשימה. גם ask ai.</string>
-    <string name="ask_ai_via">שאל את AI VIA</string>
+    <string name="ask_ai_via">עוזר AI דרך</string>
     <string name="no_ai_assistants">לא נמצאו עוזרי AI. התקן את ChatGPT, Gemini, Claude, Copilot או דומה.</string>
     <string name="ask_ai_app">שאל את %1$s</string>
     <string name="open_ai_app">פתח את %1$s</string>
     <string name="type_ai_prompt">הקלד את השאלה שלך אחרי ?</string>
     <string name="ai_prompt_preview">"%1$s"</string>
-    <string name="placeholder_ask_ai">Ask AI... הקלד את השאלה שלך</string>
+    <string name="placeholder_ask_ai">עוזר AI… הקלד את השאלה שלך</string>
     <string name="contact_lookup_banner">מצא איש קשר, ולאחר מכן שלח הודעה או התקשר</string>
     <string name="contact_lookup_pick_app">%1$s — בחר אפליקציה או התקשר</string>
     <string name="contact_lookup_recents">אנשי קשר</string>

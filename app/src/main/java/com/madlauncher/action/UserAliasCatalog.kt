@@ -57,7 +57,7 @@ enum class AliasTarget {
             Translate -> "trans  Translate"
             Notes -> "note  Notes"
             Sticky -> "sticky  Sticky"
-            Ai -> "ai  Ask AI"
+            Ai -> "ai  AI Assistant"
             Contact -> "contact  Contact"
             Nav -> "go  Go"
             Reminder -> "remind  Reminder"

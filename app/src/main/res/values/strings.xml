@@ -210,7 +210,7 @@
     <string name="action_box_common_addon_reminder">reminder</string>
     <string name="action_box_common_addon_schedule">new event</string>
     <string name="action_box_common_addon_translate">translate</string>
-    <string name="action_box_common_addon_ai">ask AI</string>
+    <string name="action_box_common_addon_ai">AI Assistant</string>
     <string name="action_box_common_addon_open">Enter to open</string>
     <string name="action_box_common_addon_post">post</string>
     <string name="action_box_command_help_sub">help then Space. Help menu is under Action Box Settings</string>
@@ -290,7 +290,7 @@
     <string name="action_box_kind_go">go  Go</string>
     <string name="action_box_kind_notes">note  Notes</string>
     <string name="action_box_kind_translate">trans  Translate</string>
-    <string name="action_box_kind_ai">ai  Ask AI</string>
+    <string name="action_box_kind_ai">ai  AI Assistant</string>
     <string name="action_box_kind_games">games  Games</string>
     <string name="action_box_kind_sticky">sticky  Sticky</string>
     <string name="action_box_kind_help">help  Help</string>
@@ -403,7 +403,7 @@
     <string name="tool_calc_pad">Number pad</string>
     <string name="tool_open_translator">Open translator app</string>
     <string name="tool_app_missing">That app is not installed</string>
-    <string name="tool_duck">Ask AI</string>
+    <string name="tool_duck">AI Assistant</string>
     <string name="tool_awake">Awake</string>
     <string name="tool_awake_turn_on">Turn on</string>
     <string name="tool_awake_turn_off">Turn off</string>
@@ -443,8 +443,8 @@
     <string name="tool_awake_notif_on">Screen is staying on.</string>
     <string name="tool_awake_notif_off">Tap the button to keep the screen on.</string>
     <string name="tool_awake_foot">The shade turns it off.</string>
-    <string name="tool_ask">Ask AI</string>
-    <string name="tool_duck_hint">Ask your AI</string>
+    <string name="tool_ask">AI Assistant</string>
+    <string name="tool_duck_hint">Ask the AI Assistant</string>
     <string name="tool_ai_empty">Add an AI to ask. Duck.ai works here too, once you add it.</string>
     <string name="tool_ai_name">Name</string>
     <string name="tool_ai_url">Address</string>
@@ -567,7 +567,7 @@
     <string name="translate_chip_from">from %1$s</string>
     <string name="translate_compose_banner">Translate — type text, then Enter (first translator in your list)</string>
     <string name="notes_compose_banner">Note — type text, then Enter (first notes app in your list)</string>
-    <string name="ai_compose_banner">Ask AI — type your question, then Enter (first assistant in your list)</string>
+    <string name="ai_compose_banner">AI Assistant — type your question, then Enter (first assistant in your list)</string>
     <string name="nav_compose_banner">Go — type a place, then Enter (first maps app in your list)</string>
     <string name="go_via_app">Go → %1$s</string>
     <string name="note_in_app">Note in %1$s</string>
@@ -869,7 +869,7 @@
     <string name="tour_checks_title">Search checks</string>
     <string name="tour_checks_body">Green searches here. Blue opens the app. Hold the icon, then Edit search.</string>
     <string name="tour_tools_title">Tools</string>
-    <string name="tour_tools_body">Ask AI is every chatbot in one place.</string>
+    <string name="tour_tools_body">AI Assistant is every chatbot in one place, plus AI that runs on your phone.</string>
     <string name="tour_nav_title">Nav shortcuts</string>
     <string name="tour_nav_body">Turn them on in Nav shortcuts. That needs accessibility.</string>
     <string name="tour_gestures_title">Gestures</string>
@@ -1005,15 +1005,15 @@
     <string name="help_social_desc">The command menu lists your social apps so you can pick one and open its composer. Type post then Space to use the first app. Type x to see Open, Search, and Post. Space searches. Enter opens the app. !x opens the website.</string>
     <string name="help_contact_lookup_label">Find contact</string>
     <string name="help_contact_lookup_desc">Type contact then Space — pick the person, then choose an app to message or call them.</string>
-    <string name="help_group_label">Ask AI assistant</string>
-    <string name="help_group_desc">The command menu lists AI apps so you can pick one, then type your question. Type ai then Space to use the first app in your list. Also ask ai.</string>
-    <string name="ask_ai_via">ASK AI VIA</string>
+    <string name="help_group_label">AI Assistant</string>
+    <string name="help_group_desc">The command menu lists AI apps so you can pick one, then type your question. Type ai then Space to use the first app in your list. Also ask ai or ai assistant.</string>
+    <string name="ask_ai_via">AI ASSISTANT VIA</string>
     <string name="no_ai_assistants">No AI assistants found. Install ChatGPT, Gemini, Claude, Copilot, or similar.</string>
     <string name="ask_ai_app">Ask %1$s</string>
     <string name="open_ai_app">Open %1$s</string>
     <string name="type_ai_prompt">Type your question after Space</string>
     <string name="ai_prompt_preview">“%1$s”</string>
-    <string name="placeholder_ask_ai">Ask AI… type your question</string>
+    <string name="placeholder_ask_ai">AI Assistant… type your question</string>
     <string name="contact_lookup_banner">Find a contact, then message or call</string>
     <string name="contact_lookup_pick_app">%1$s — pick message or call app</string>
     <string name="contact_lookup_pick_kind">%1$s — Call or Message?</string>

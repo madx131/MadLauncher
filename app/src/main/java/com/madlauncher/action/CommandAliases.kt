@@ -27,7 +27,7 @@ object CommandAliases {
     val updateApps = listOf("update", "updates", "update apps", "/u")
     val reminder = listOf("/r", "remind", "reminder")
     val schedule = listOf("/c", "schedule", "event")
-    val ai = listOf("ai", "ask ai")
+    val ai = listOf("ai", "ask ai", "ai assistant")
     val calc = listOf("calc", "calculate", "calculator")
     val systemSettings = listOf("/ss", "ss")
     val launcherSettings = listOf("/ls", "ls")
