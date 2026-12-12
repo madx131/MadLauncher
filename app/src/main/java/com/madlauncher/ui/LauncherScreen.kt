@@ -591,7 +591,7 @@ private fun LauncherScreenBody(
         if (vm.setupOpen) {
             SetupPanel(vm)
         } else if (vm.tourOpen) {
-            DefaultThemeGuide { palette ->
+            DefaultThemeGuide(opaque = true) { palette ->
                 FeatureTour(
                     palette = palette,
                     onDone = { vm.finishTour() },

@@ -40,6 +40,60 @@ fun AboutPage(onShowTour: (() -> Unit)? = null) {
     } else {
         stringResource(R.string.about_build_release)
     }
+    val colors = LocalMadTheme.current.colors
+    if (onShowTour != null && !BuildConfig.ACTION_BOX_APP) {
+        Text(
+            stringResource(R.string.tour_show),
+            color = colors.bg,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(top = 4.dp)
+                .fillMaxWidth()
+                .clip(lookCorner())
+                .background(colors.primary)
+                .clickable(onClick = onShowTour)
+                .padding(vertical = 12.dp),
+        )
+    }
+    SectionLabel(stringResource(R.string.about_ddg_heading))
+    Text(
+        stringResource(R.string.about_ddg_body),
+        color = colors.muted,
+        fontSize = 13.sp,
+    )
+    AboutLink(stringResource(R.string.about_ddg_site)) {
+        openAboutLink(context, OssCredits.DUCKDUCKGO_SITE)
+    }
+    AboutLink(stringResource(R.string.about_ddg_bangs)) {
+        openAboutLink(context, OssCredits.DUCKDUCKGO_BANGS)
+    }
+    Text(
+        stringResource(R.string.about_ddg_complete_body),
+        color = colors.muted,
+        fontSize = 13.sp,
+        modifier = Modifier.padding(top = 6.dp),
+    )
+    listOf(
+        R.string.about_ddg_offering_browser,
+        R.string.about_ddg_offering_email,
+        R.string.about_ddg_offering_ai,
+        R.string.about_ddg_offering_pro,
+    ).forEachIndexed { index, line ->
+        Text(
+            "• ${stringResource(line)}",
+            color = colors.fg,
+            fontSize = 13.sp,
+            modifier = if (index == 0) Modifier.padding(top = 6.dp) else Modifier,
+        )
+    }
+    AboutLink(stringResource(R.string.about_ddg_play)) {
+        openAboutLink(context, OssCredits.DUCKDUCKGO_PLAY)
+    }
+    AboutLink(stringResource(R.string.about_ddg_store)) {
+        openAboutLink(context, OssCredits.DUCKDUCKGO_MARKET)
+    }
     SectionLabel(stringResource(R.string.about_build_heading))
     Text(
         stringResource(
@@ -50,35 +104,18 @@ fun AboutPage(onShowTour: (() -> Unit)? = null) {
             kind,
             channel,
         ),
-        color = LocalMadTheme.current.colors.fg,
+        color = colors.fg,
         fontSize = 14.sp,
     )
-    if (onShowTour != null && !BuildConfig.ACTION_BOX_APP) {
-        val colors = LocalMadTheme.current.colors
-        Text(
-            stringResource(R.string.tour_show),
-            color = colors.bg,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .padding(top = 12.dp)
-                .fillMaxWidth()
-                .clip(lookCorner())
-                .background(colors.primary)
-                .clickable(onClick = onShowTour)
-                .padding(vertical = 12.dp),
-        )
-    }
     Text(
         stringResource(R.string.about_build_explain),
-        color = LocalMadTheme.current.colors.muted,
+        color = colors.muted,
         fontSize = 13.sp,
     )
     SectionLabel(stringResource(R.string.about_oss_heading))
     Text(
         stringResource(R.string.about_oss_body),
-        color = LocalMadTheme.current.colors.muted,
+        color = colors.muted,
         fontSize = 13.sp,
     )
     AboutLink(stringResource(R.string.about_oss_repo)) {
@@ -87,7 +124,7 @@ fun AboutPage(onShowTour: (() -> Unit)? = null) {
     SectionLabel(stringResource(R.string.about_launcher_heading))
     Text(
         stringResource(R.string.about_launcher_body),
-        color = LocalMadTheme.current.colors.muted,
+        color = colors.muted,
         fontSize = 13.sp,
     )
     OssCredits.launcher.forEach { credit ->
@@ -96,47 +133,9 @@ fun AboutPage(onShowTour: (() -> Unit)? = null) {
     SectionLabel(stringResource(R.string.about_actionbox_heading))
     Text(
         stringResource(R.string.about_actionbox_body),
-        color = LocalMadTheme.current.colors.muted,
+        color = colors.muted,
         fontSize = 13.sp,
     )
-    Text(
-        stringResource(R.string.about_ddg_body),
-        color = LocalMadTheme.current.colors.muted,
-        fontSize = 13.sp,
-    )
-    SectionLabel(stringResource(R.string.about_ddg_complete_heading))
-    Text(
-        stringResource(R.string.about_ddg_complete_body),
-        color = LocalMadTheme.current.colors.muted,
-        fontSize = 13.sp,
-    )
-    Text(
-        "• ${stringResource(R.string.about_ddg_offering_browser)}",
-        color = LocalMadTheme.current.colors.fg,
-        fontSize = 13.sp,
-        modifier = Modifier.padding(top = 6.dp),
-    )
-    Text(
-        "• ${stringResource(R.string.about_ddg_offering_email)}",
-        color = LocalMadTheme.current.colors.fg,
-        fontSize = 13.sp,
-    )
-    Text(
-        "• ${stringResource(R.string.about_ddg_offering_ai)}",
-        color = LocalMadTheme.current.colors.fg,
-        fontSize = 13.sp,
-    )
-    Text(
-        "• ${stringResource(R.string.about_ddg_offering_pro)}",
-        color = LocalMadTheme.current.colors.fg,
-        fontSize = 13.sp,
-    )
-    AboutLink(stringResource(R.string.about_ddg_play)) {
-        openAboutLink(context, OssCredits.DUCKDUCKGO_PLAY)
-    }
-    AboutLink(stringResource(R.string.about_ddg_store)) {
-        openAboutLink(context, OssCredits.DUCKDUCKGO_MARKET)
-    }
     SectionLabel(stringResource(R.string.about_modules_heading))
     Text(
         stringResource(R.string.about_modules_body),

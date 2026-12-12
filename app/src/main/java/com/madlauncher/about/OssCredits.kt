@@ -15,6 +15,8 @@ object OssCredits {
         "https://play.google.com/store/apps/details?id=com.duckduckgo.mobile.android"
     const val DUCKDUCKGO_MARKET =
         "market://details?id=com.duckduckgo.mobile.android"
+    const val DUCKDUCKGO_SITE = "https://duckduckgo.com"
+    const val DUCKDUCKGO_BANGS = "https://duckduckgo.com/bangs"
 
     const val REPO = "https://github.com/madx131/MadLauncher"
     const val LICENSE = "Apache 2.0"

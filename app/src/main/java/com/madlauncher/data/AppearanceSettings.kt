@@ -645,8 +645,26 @@ data class AppearanceSettings(
             GestureId.TWO_FINGER_DOWN to GestureActionId.NONE,
             GestureId.PINCH_IN to GestureActionId.CUSTOMIZE,
             GestureId.PINCH_OUT to GestureActionId.RECENTS,
-            GestureId.TAP_HOME to GestureActionId.NONE,
         )
+
+        /**
+         * Tap home from home is not a gesture. The enum stays so older files
+         * still parse. The saved action is dropped and is not written back.
+         */
+        private fun readGestures(raw: JSONObject?): Map<GestureId, GestureActionId> {
+            val gestures = defaultGestures().toMutableMap()
+            raw?.let { saved ->
+                GestureId.entries.forEach { id ->
+                    if (id == GestureId.TAP_HOME) return@forEach
+                    val action = saved.optString(id.name, "")
+                    if (action.isNotBlank()) {
+                        runCatching { GestureActionId.valueOf(action) }.getOrNull()?.let { gestures[id] = it }
+                    }
+                }
+            }
+            gestures.remove(GestureId.TAP_HOME)
+            return gestures
+        }
 
         fun normalizePalette(id: PaletteId): PaletteId = id
 
@@ -695,15 +713,7 @@ data class AppearanceSettings(
                     }
                 }
             }
-            val gestures = defaultGestures().toMutableMap()
-            o.optJSONObject("gestures")?.let { g ->
-                GestureId.entries.forEach { id ->
-                    val action = g.optString(id.name, "")
-                    if (action.isNotBlank()) {
-                        runCatching { GestureActionId.valueOf(action) }.getOrNull()?.let { gestures[id] = it }
-                    }
-                }
-            }
+            val gestures = readGestures(o.optJSONObject("gestures"))
             val engine = enumOr(o.optString("webSearchEngine"), WebSearchEngine.DUCKDUCKGO)
             val savedLook = enumOr(o.optString("madLook"), MadLookId.GLASS)
             val savedPage = enumOr(o.optString("pageEffect"), PageEffectId.SLIDE)
@@ -928,7 +938,10 @@ data class AppearanceSettings(
             )
         }
         val gesturesJson = JSONObject()
-        gestures.forEach { (id, action) -> gesturesJson.put(id.name, action.name) }
+        gestures.forEach { (id, action) ->
+            if (id == GestureId.TAP_HOME) return@forEach
+            gesturesJson.put(id.name, action.name)
+        }
         return JSONObject()
             .put("themeMode", themeMode.name)
             .put("palette", palette.name)
