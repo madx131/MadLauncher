@@ -108,10 +108,12 @@ open class LastResultWidget(
         if (last == null) {
             views.setTextViewText(R.id.tw_value, context.getString(hint))
             views.setTextViewTextSize(R.id.tw_value, TypedValue.COMPLEX_UNIT_SP, 14f)
+            views.setInt(R.id.tw_value, "setMaxLines", 2)
             views.setViewVisibility(R.id.tw_sub, View.GONE)
         } else {
             views.setTextViewText(R.id.tw_value, last.value)
             views.setTextViewTextSize(R.id.tw_value, TypedValue.COMPLEX_UNIT_SP, 20f)
+            views.setInt(R.id.tw_value, "setMaxLines", 1)
             views.setTextViewText(R.id.tw_sub, subLine(context, last))
             views.setViewVisibility(R.id.tw_sub, View.VISIBLE)
         }
@@ -146,9 +148,10 @@ class TranslateToolWidget : LastResultWidget(ToolApps.TRANSLATE, R.layout.tw_tra
 /** Last conversion plus a refresh button that fetches the rate again without opening MAD. */
 class CurrencyToolWidget : LastResultWidget(ToolApps.CURRENCY, R.layout.tw_currency, R.string.tw_hint_currency, 140) {
     override fun subLine(context: Context, last: ToolMemory.Last): String {
-        if (last.at <= 0L) return last.title
+        val title = last.title.removeSuffix(" =")
+        if (last.at <= 0L) return title
         val time = DateFormat.getTimeFormat(context).format(Date(last.at))
-        return last.title + " · " + context.getString(R.string.tw_updated, time)
+        return context.getString(R.string.tw_updated, time) + " · " + title
     }
 
     override fun decorate(context: Context, views: RemoteViews, last: ToolMemory.Last?) {
