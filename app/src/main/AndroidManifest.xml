@@ -385,6 +385,102 @@
         </receiver>
 
         <receiver
+            android:name=".widget.CalcToolWidget"
+            android:exported="true"
+            android:label="@string/tw_label_calc">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_calc_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.TempToolWidget"
+            android:exported="true"
+            android:label="@string/tw_label_temp">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_temp_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MeasureToolWidget"
+            android:exported="true"
+            android:label="@string/tw_label_measure">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_measure_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.PressureToolWidget"
+            android:exported="true"
+            android:label="@string/tw_label_pressure">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_pressure_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.CurrencyToolWidget"
+            android:exported="true"
+            android:label="@string/tw_label_currency">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_currency_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.TranslateToolWidget"
+            android:exported="true"
+            android:label="@string/tw_label_translate">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_translate_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.AiToolWidget"
+            android:exported="true"
+            android:label="@string/tw_label_ai">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_ai_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.AwakeToolWidget"
+            android:exported="true"
+            android:label="@string/tw_label_awake">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/tw_awake_info" />
+        </receiver>
+
+        <receiver
             android:name=".widget.SearchBarWidgetProvider"
             android:exported="true"
             android:label="@string/action_box_search_widget">

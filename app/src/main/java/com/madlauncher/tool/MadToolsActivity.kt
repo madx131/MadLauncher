@@ -103,6 +103,7 @@ class MadToolsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         tab.value = openTab(intent.getStringExtra(EXTRA_TOOL))
+        applyWidgetChoice(intent)
         val label = getString(R.string.mad_tools_name)
         title = label
         @Suppress("DEPRECATION")
@@ -117,10 +118,17 @@ class MadToolsActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.getStringExtra(EXTRA_TOOL)?.let { tab.value = openTab(it) }
+        applyWidgetChoice(intent)
+    }
+
+    /** A widget button can pick which AI the assistant tab shows. */
+    private fun applyWidgetChoice(intent: android.content.Intent) {
+        intent.getStringExtra(EXTRA_AI)?.let { com.madlauncher.widget.AiWidgetChoices.apply(this, it) }
     }
 
     companion object {
         const val EXTRA_TOOL = "tool"
+        const val EXTRA_AI = "ai"
 
         private fun openTab(raw: String?): String {
             val id = raw ?: ToolApps.CALC
@@ -159,16 +167,19 @@ private fun ToolsApp(selected: String, onSelect: (String) -> Unit) {
             .padding(horizontal = 16.dp)
         when (tab.id) {
             ToolApps.TEMP -> ConverterPage(
+                toolId = ToolApps.TEMP,
                 units = listOf("c" to "°C", "f" to "°F", "k" to "K"),
                 sensorType = Sensor.TYPE_AMBIENT_TEMPERATURE,
                 sensorFormat = { "${CalcParser.formatNumber(it.toDouble())} °C" },
                 modifier = body,
             )
             ToolApps.MEASURE -> ConverterPage(
+                toolId = ToolApps.MEASURE,
                 units = listOf("kg" to "kg", "g" to "g", "lb" to "lb", "oz" to "oz"),
                 modifier = body,
             )
             ToolApps.PRESSURE -> ConverterPage(
+                toolId = ToolApps.PRESSURE,
                 units = listOf("psi" to "psi", "bar" to "bar"),
                 sensorType = Sensor.TYPE_PRESSURE,
                 sensorFormat = { "${CalcParser.formatNumber(it.toDouble())} hPa" },
@@ -252,6 +263,7 @@ private fun CalculatorPage(modifier: Modifier) {
     fun evaluate() {
         val parsed = CalcParser.tryParse(expr.replace('×', '*').replace('÷', '/').replace('−', '-'))
         if (parsed != null) {
+            ToolMemory.save(context, ToolApps.CALC, ToolMemory.Last(expr + " =", parsed.answer))
             expr = parsed.answer
             fresh = true
         }
@@ -334,6 +346,7 @@ private fun CalculatorPage(modifier: Modifier) {
 
 @Composable
 private fun ConverterPage(
+    toolId: String,
     units: List<Pair<String, String>>,
     sensorType: Int? = null,
     sensorFormat: ((Float) -> String)? = null,
@@ -348,6 +361,12 @@ private fun ConverterPage(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val widgetContext = LocalContext.current
+        LaunchedEffect(parsed?.answer, from) {
+            val hit = parsed ?: return@LaunchedEffect
+            val unit = units.firstOrNull { it.first == from }?.second ?: from
+            ToolMemory.save(widgetContext, toolId, ToolMemory.Last(amount + " " + unit + " =", hit.answer))
+        }
         if (sensorType != null && sensorFormat != null) SensorLine(sensorType, sensorFormat)
         AmountField(amount) { amount = it }
         UnitRow(units, from) { from = it }
@@ -381,6 +400,7 @@ private fun CurrencyPage(modifier: Modifier) {
     var bottomCrypto by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    val widgetContext = LocalContext.current
     fun useKind(next: ConvertKind) {
         kind = next
         when (next) {
@@ -421,6 +441,17 @@ private fun CurrencyPage(modifier: Modifier) {
         delay(280)
         val hit = withContext(Dispatchers.IO) { ToolAnswers.currency(raw, top, bottom) }
         result = hit?.continueValue.orEmpty()
+        if (result.isNotEmpty()) {
+            ToolMemory.save(
+                widgetContext,
+                ToolApps.CURRENCY,
+                ToolMemory.Last(
+                    raw + " " + top.uppercase() + " =",
+                    result + " " + bottom.uppercase(),
+                    com.madlauncher.widget.CurrencyPair(raw, top, bottom).encode(),
+                ),
+            )
+        }
         busy = false
     }
     Column(modifier = modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -672,6 +703,7 @@ private fun TranslatePage(modifier: Modifier) {
                 asked = true
                 busy = true
                 answer = withContext(Dispatchers.IO) { ToolAnswers.translate(body, from, to, installed) }
+                answer?.let { ToolMemory.save(context, ToolApps.TRANSLATE, ToolMemory.Last(it.heading, it.text)) }
                 busy = false
             }
         }

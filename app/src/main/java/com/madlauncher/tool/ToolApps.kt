@@ -43,6 +43,12 @@ object ToolApps {
 
     fun translatorInstalled(context: Context): Boolean = resolve(context, translatePackages, translateLabels) != null
 
+    /** An intent for the phone's own calculator, or null when none is found. */
+    fun calculatorIntent(context: Context): Intent? = resolve(context, calcPackages, setOf("calculator", "מחשבון"))
+
+    /** An intent for an installed translator app, or null when none is found. */
+    fun translatorIntent(context: Context): Intent? = resolve(context, translatePackages, translateLabels)
+
     fun openCalculator(context: Context): Boolean = start(context, calcPackages, setOf("calculator", "מחשבון"))
 
     fun openTranslator(context: Context): Boolean = start(context, translatePackages, translateLabels)

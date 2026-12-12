@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="tw_bg">#FF1C1C1E</color>
+    <color name="tw_fg">#FFFFFFFF</color>
+    <color name="tw_muted">#FF8E8E93</color>
+    <color name="tw_pill">#FF3A3A3C</color>
+    <color name="tw_on">#FF30D158</color>
+    <color name="tw_on_text">#FF000000</color>
+</resources>

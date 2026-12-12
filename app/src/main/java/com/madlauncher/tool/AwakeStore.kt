@@ -19,15 +19,21 @@ data class AwakeProfile(
 )
 
 class AwakeStore(context: Context) {
+    private val appContext = context.applicationContext
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     var enabled: Boolean
         get() = prefs.getBoolean(KEY_ENABLED, false)
-        set(value) { prefs.edit().putBoolean(KEY_ENABLED, value).commit() }
+        set(value) { prefs.edit().putBoolean(KEY_ENABLED, value).commit()
+            com.madlauncher.widget.ToolWidgets.refresh(appContext, ToolApps.AWAKE)
+        }
 
     var profileId: String
         get() = prefs.getString(KEY_PROFILE, ID_ALWAYS) ?: ID_ALWAYS
-        set(value) { prefs.edit().putString(KEY_PROFILE, value).apply() }
+        set(value) {
+            prefs.edit().putString(KEY_PROFILE, value).apply()
+            com.madlauncher.widget.ToolWidgets.refresh(appContext, ToolApps.AWAKE)
+        }
 
     var floatButton: Boolean
         get() = prefs.getBoolean(KEY_FLOAT, false)
