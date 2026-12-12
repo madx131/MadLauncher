@@ -31,33 +31,37 @@ fun ChatsSettingsPage(vm: LauncherViewModel) {
     var link by rememberSaveable { mutableStateOf("") }
     var name by rememberSaveable { mutableStateOf("") }
     Text(stringResource(R.string.chats_intro), color = c.muted, fontSize = 13.sp)
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { vm.updateChatFromNotifications(!vm.chatFromNotifications) }.padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(stringResource(R.string.chats_from_notifications), color = c.fg, modifier = Modifier.weight(1f), fontSize = 15.sp)
-        Text(if (vm.chatFromNotifications) "On" else "Off", color = c.primary, fontWeight = FontWeight.SemiBold)
+    SettingTarget(SettingId.CHATS_FROM_NOTIFICATIONS) {
+        Row(
+            modifier = Modifier.fillMaxWidth().clickable { vm.updateChatFromNotifications(!vm.chatFromNotifications) }.padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.chats_from_notifications), color = c.fg, modifier = Modifier.weight(1f), fontSize = 15.sp)
+            Text(if (vm.chatFromNotifications) "On" else "Off", color = c.primary, fontWeight = FontWeight.SemiBold)
+        }
+        Text(stringResource(R.string.chats_from_notifications_hint), color = c.muted, fontSize = 12.sp)
     }
-    Text(stringResource(R.string.chats_from_notifications_hint), color = c.muted, fontSize = 12.sp)
     Text(
         stringResource(R.string.chats_refresh),
         color = c.primary,
         fontWeight = FontWeight.SemiBold,
         modifier = Modifier.clickable { vm.refreshChats() }.padding(vertical = 8.dp),
     )
-    Text(stringResource(R.string.chats_add_link), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-    ChatField(name, stringResource(R.string.chats_name_hint)) { name = it }
-    ChatField(link, stringResource(R.string.chats_link_hint)) { link = it }
-    Text(
-        stringResource(R.string.chats_save_link),
-        color = c.primary,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clickable {
-            vm.addChatLink(name, link)
-            name = ""
-            link = ""
-        }.padding(vertical = 8.dp),
-    )
+    SettingTarget(SettingId.CHATS_ADD_LINK) {
+        Text(stringResource(R.string.chats_add_link), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        ChatField(name, stringResource(R.string.chats_name_hint)) { name = it }
+        ChatField(link, stringResource(R.string.chats_link_hint)) { link = it }
+        Text(
+            stringResource(R.string.chats_save_link),
+            color = c.primary,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.clickable {
+                vm.addChatLink(name, link)
+                name = ""
+                link = ""
+            }.padding(vertical = 8.dp),
+        )
+    }
     if (vm.chatEntries.isEmpty()) {
         Text(stringResource(R.string.chats_empty), color = c.muted, fontSize = 13.sp)
     }

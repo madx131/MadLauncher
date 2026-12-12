@@ -11,6 +11,9 @@ internal object SettingsIndex {
         SettingsRoute.SOCIAL_BROWSER_ABSENT,
     )
 
+    /** Every individual setting the search can open. The list is [SettingId], so a new setting is found without editing this file. */
+    val settings: List<SettingId> = SettingId.entries.toList()
+
     /** Extra words so a renamed or moved page is still found. Matched case-insensitively. */
     fun keywords(route: SettingsRoute): String = when (route) {
         SettingsRoute.THEMES ->
@@ -63,15 +66,21 @@ internal object SettingsIndex {
     }
 }
 
+/**
+ * A query matches when every word of it is found in the title, subtitle or keywords, so
+ * "icon size" finds Icon size and "dock left" finds the left dock's settings.
+ */
 internal fun settingsQueryMatches(
     title: String,
     subtitle: String,
     keywords: String,
     query: String,
 ): Boolean {
-    val q = query.trim()
-    if (q.isEmpty()) return false
-    return title.contains(q, ignoreCase = true) ||
-        subtitle.contains(q, ignoreCase = true) ||
-        keywords.contains(q, ignoreCase = true)
+    val words = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    if (words.isEmpty()) return false
+    return words.all { word ->
+        title.contains(word, ignoreCase = true) ||
+            subtitle.contains(word, ignoreCase = true) ||
+            keywords.contains(word, ignoreCase = true)
+    }
 }

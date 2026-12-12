@@ -418,25 +418,29 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(stringResource(R.string.action_box_pill_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        MadSlider(
-            value = s.actionBoxPillScale,
-            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillScale = v) } },
-            onValueChangeFinished = { vm.commitAppearanceDraft() },
-            valueRange = 0.75f..1.5f,
-        )
-        Text(stringResource(R.string.action_box_pill_font_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        MadSlider(
-            value = s.actionBoxFontScale,
-            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxFontScale = v) } },
-            onValueChangeFinished = { vm.commitAppearanceDraft() },
-            valueRange = 0.75f..1.5f,
-        )
+        SettingTarget(SettingId.PILL_SIZE) {
+            Text(stringResource(R.string.action_box_pill_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            MadSlider(
+                value = s.actionBoxPillScale,
+                onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillScale = v) } },
+                onValueChangeFinished = { vm.commitAppearanceDraft() },
+                valueRange = 0.75f..1.5f,
+            )
+        }
+        SettingTarget(SettingId.PILL_FONT_SIZE) {
+            Text(stringResource(R.string.action_box_pill_font_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            MadSlider(
+                value = s.actionBoxFontScale,
+                onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxFontScale = v) } },
+                onValueChangeFinished = { vm.commitAppearanceDraft() },
+                valueRange = 0.75f..1.5f,
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SettingTarget(SettingId.PILL_FONT, modifier = Modifier.weight(1f), spacing = 6.dp) {
                 Text(stringResource(R.string.action_box_pill_font), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 PillChoice(
                     label = stringResource(R.string.glance_font_default),
@@ -451,7 +455,7 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
                     on = s.actionBoxFont == ActionBoxFontId.MONO,
                 ) { vm.patchAppearanceDraft { it.copy(actionBoxFont = ActionBoxFontId.MONO) } }
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            SettingTarget(SettingId.PILL_BUTTONS, modifier = Modifier.weight(1f), spacing = 6.dp) {
                 Text(stringResource(R.string.action_box_pill_buttons), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 PillChoice(
                     label = stringResource(R.string.action_box_pill_buttons_trailing),
@@ -467,35 +471,39 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
                 ) { vm.patchAppearanceDraft { it.copy(actionBoxButtons = ActionBoxButtonsId.SPLIT) } }
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(
-                    stringResource(R.string.action_box_pill_show_mic),
-                    color = c.fg,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
+        SettingTarget(SettingId.PILL_MIC) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        stringResource(R.string.action_box_pill_show_mic),
+                        color = c.fg,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(stringResource(R.string.action_box_pill_show_mic_sub), color = c.muted, fontSize = 12.sp)
+                }
+                MadSwitch(
+                    checked = s.actionBoxShowMic,
+                    onCheckedChange = { on -> vm.patchAppearanceDraft { it.copy(actionBoxShowMic = on) } },
                 )
-                Text(stringResource(R.string.action_box_pill_show_mic_sub), color = c.muted, fontSize = 12.sp)
             }
-            MadSwitch(
-                checked = s.actionBoxShowMic,
-                onCheckedChange = { on -> vm.patchAppearanceDraft { it.copy(actionBoxShowMic = on) } },
-            )
         }
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(
-                    stringResource(R.string.action_box_pill_show_settings),
-                    color = c.fg,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
+        SettingTarget(SettingId.PILL_SETTINGS_BUTTON) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        stringResource(R.string.action_box_pill_show_settings),
+                        color = c.fg,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(stringResource(R.string.action_box_pill_show_settings_sub), color = c.muted, fontSize = 12.sp)
+                }
+                MadSwitch(
+                    checked = s.actionBoxShowSettings,
+                    onCheckedChange = { on -> vm.patchAppearanceDraft { it.copy(actionBoxShowSettings = on) } },
                 )
-                Text(stringResource(R.string.action_box_pill_show_settings_sub), color = c.muted, fontSize = 12.sp)
             }
-            MadSwitch(
-                checked = s.actionBoxShowSettings,
-                onCheckedChange = { on -> vm.patchAppearanceDraft { it.copy(actionBoxShowSettings = on) } },
-            )
         }
         Text(
             stringResource(R.string.action_box_pill_colors),
@@ -503,111 +511,121 @@ private fun ActionBoxSearchSettings(vm: LauncherViewModel) {
             fontWeight = FontWeight.SemiBold,
             fontSize = 14.sp,
         )
-        AccentColorPicker(
-            selectedArgb = s.actionBoxPillArgb,
-            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillArgb = argb) } },
-            onPickFinished = { vm.commitAppearanceDraft() },
-            title = stringResource(R.string.action_box_pill_color),
-            subtitle = stringResource(R.string.action_box_pill_color_sub),
-        )
-        AccentColorPicker(
-            selectedArgb = s.actionBoxPillBorderArgb,
-            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillBorderArgb = argb) } },
-            onPickFinished = { vm.commitAppearanceDraft() },
-            title = stringResource(R.string.action_box_pill_border),
-            subtitle = stringResource(R.string.action_box_pill_border_sub),
-        )
-        AccentColorPicker(
-            selectedArgb = s.actionBoxTextArgb,
-            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxTextArgb = argb) } },
-            onPickFinished = { vm.commitAppearanceDraft() },
-            title = stringResource(R.string.action_box_text_color),
-            subtitle = stringResource(R.string.action_box_text_color_sub),
-        )
-        Text(
-            stringResource(R.string.action_box_search_engine),
-            color = c.fg,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-        )
-        var optionalOpen by remember { mutableStateOf(false) }
-        var pendingEngine by remember { mutableStateOf<WebSearchEngine?>(null) }
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            val ddgOn = engine == WebSearchEngine.DUCKDUCKGO
+        SettingTarget(SettingId.PILL_COLOR) {
+            AccentColorPicker(
+                selectedArgb = s.actionBoxPillArgb,
+                onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillArgb = argb) } },
+                onPickFinished = { vm.commitAppearanceDraft() },
+                title = stringResource(R.string.action_box_pill_color),
+                subtitle = stringResource(R.string.action_box_pill_color_sub),
+            )
+        }
+        SettingTarget(SettingId.PILL_BORDER) {
+            AccentColorPicker(
+                selectedArgb = s.actionBoxPillBorderArgb,
+                onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillBorderArgb = argb) } },
+                onPickFinished = { vm.commitAppearanceDraft() },
+                title = stringResource(R.string.action_box_pill_border),
+                subtitle = stringResource(R.string.action_box_pill_border_sub),
+            )
+        }
+        SettingTarget(SettingId.PILL_TEXT_COLOR) {
+            AccentColorPicker(
+                selectedArgb = s.actionBoxTextArgb,
+                onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxTextArgb = argb) } },
+                onPickFinished = { vm.commitAppearanceDraft() },
+                title = stringResource(R.string.action_box_text_color),
+                subtitle = stringResource(R.string.action_box_text_color_sub),
+            )
+        }
+        SettingTarget(SettingId.SEARCH_ENGINE) {
             Text(
-                webSearchEngineLabel(WebSearchEngine.DUCKDUCKGO),
-                color = if (ddgOn) c.fg else c.muted,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(lookCorner())
-                    .background(if (ddgOn) c.primary.copy(alpha = 0.35f) else c.bg)
-                    .clickable { vm.setWebSearchEngine(WebSearchEngine.DUCKDUCKGO) }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                stringResource(R.string.action_box_search_engine),
+                color = c.fg,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp,
             )
-            val currentEngine = webSearchEngineLabel(engine)
-            Text(
-                if (ddgEngine) {
-                    stringResource(R.string.action_box_optional)
-                } else {
-                    stringResource(R.string.action_box_optional_on, currentEngine)
-                },
-                color = if (optionalOpen || !ddgEngine) c.fg else c.muted,
-                fontSize = 12.sp,
-                modifier = Modifier
-                    .clip(lookCorner())
-                    .background(if (optionalOpen) c.primary.copy(alpha = 0.35f) else c.bg)
-                    .clickable { optionalOpen = true }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            )
-        }
-        if (pendingEngine == null && optionalOpen) {
-            OptionalModulesDialog(
-                vm = vm,
-                engine = engine,
-                onPickEngine = { value ->
-                    if (value != engine) pendingEngine = value
-                },
-                onDismiss = { optionalOpen = false },
-            )
-        }
-        pendingEngine?.let { next ->
-            SearchEngineWarningDialog(
-                engineLabel = webSearchEngineLabel(next),
-                onCancel = { pendingEngine = null },
-                onSwitch = {
-                    pendingEngine = null
-                    vm.setWebSearchEngine(next)
-                },
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            var optionalOpen by remember { mutableStateOf(false) }
+            var pendingEngine by remember { mutableStateOf<WebSearchEngine?>(null) }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val ddgOn = engine == WebSearchEngine.DUCKDUCKGO
                 Text(
-                    stringResource(R.string.settings_experimental_help_window),
-                    color = c.fg,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    if (vm.useHelpWindow) {
-                        stringResource(R.string.settings_experimental_help_window_on)
-                    } else {
-                        stringResource(R.string.settings_experimental_help_window_off)
-                    },
-                    color = c.muted,
+                    webSearchEngineLabel(WebSearchEngine.DUCKDUCKGO),
+                    color = if (ddgOn) c.fg else c.muted,
                     fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(lookCorner())
+                        .background(if (ddgOn) c.primary.copy(alpha = 0.35f) else c.bg)
+                        .clickable { vm.setWebSearchEngine(WebSearchEngine.DUCKDUCKGO) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+                val currentEngine = webSearchEngineLabel(engine)
+                Text(
+                    if (ddgEngine) {
+                        stringResource(R.string.action_box_optional)
+                    } else {
+                        stringResource(R.string.action_box_optional_on, currentEngine)
+                    },
+                    color = if (optionalOpen || !ddgEngine) c.fg else c.muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(lookCorner())
+                        .background(if (optionalOpen) c.primary.copy(alpha = 0.35f) else c.bg)
+                        .clickable { optionalOpen = true }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
                 )
             }
-            MadSwitch(
-                checked = vm.useHelpWindow,
-                onCheckedChange = { vm.setExperimentalHelpWindow(it) },
-            )
+            if (pendingEngine == null && optionalOpen) {
+                OptionalModulesDialog(
+                    vm = vm,
+                    engine = engine,
+                    onPickEngine = { value ->
+                        if (value != engine) pendingEngine = value
+                    },
+                    onDismiss = { optionalOpen = false },
+                )
+            }
+            pendingEngine?.let { next ->
+                SearchEngineWarningDialog(
+                    engineLabel = webSearchEngineLabel(next),
+                    onCancel = { pendingEngine = null },
+                    onSwitch = {
+                        pendingEngine = null
+                        vm.setWebSearchEngine(next)
+                    },
+                )
+            }
+        }
+        SettingTarget(SettingId.HELP_WINDOW) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        stringResource(R.string.settings_experimental_help_window),
+                        color = c.fg,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        if (vm.useHelpWindow) {
+                            stringResource(R.string.settings_experimental_help_window_on)
+                        } else {
+                            stringResource(R.string.settings_experimental_help_window_off)
+                        },
+                        color = c.muted,
+                        fontSize = 12.sp,
+                    )
+                }
+                MadSwitch(
+                    checked = vm.useHelpWindow,
+                    onCheckedChange = { vm.setExperimentalHelpWindow(it) },
+                )
+            }
         }
     }
 }

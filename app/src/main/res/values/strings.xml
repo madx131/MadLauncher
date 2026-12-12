@@ -1250,6 +1250,7 @@
     <string name="action_box_bang_catalog_filter">Name or !word</string>
     <string name="settings_search">Search settings</string>
     <string name="settings_search_empty">Nothing matches</string>
+    <string name="settings_find_glance_colors">MadGlance colors</string>
     <string name="settings_route_themes">Themes</string>
     <string name="settings_route_icons">Icons</string>
     <string name="settings_route_gestures">Gestures</string>

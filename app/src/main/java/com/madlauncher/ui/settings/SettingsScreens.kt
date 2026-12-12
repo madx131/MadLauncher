@@ -183,35 +183,13 @@ fun SettingsOverlay(
     val chrome = vm.displayAppearance.lookChrome(theme.colors)
 
     BackHandler { vm.settingsBack() }
-
-    val title = when (route) {
-        SettingsRoute.HUB -> stringResource(R.string.settings_route_hub)
-        SettingsRoute.THEMES -> stringResource(R.string.settings_route_themes)
-        SettingsRoute.THEME_PRESETS -> stringResource(R.string.theme_presets_title)
-        SettingsRoute.THEME_STYLE -> stringResource(R.string.mad_look_title)
-        SettingsRoute.THEME_ACTION_BOX -> stringResource(R.string.theme_menu_action_box)
-        SettingsRoute.THEME_COLORS -> stringResource(R.string.theme_menu_colors)
-        SettingsRoute.THEME_TRANSPARENCY -> stringResource(R.string.theme_menu_transparency)
-        SettingsRoute.THEME_MOTION -> stringResource(R.string.theme_menu_motion)
-        SettingsRoute.THEME_HOME -> stringResource(R.string.theme_menu_home)
-        SettingsRoute.THEME_DRAWER -> stringResource(R.string.settings_app_drawer)
-        SettingsRoute.ICONS -> stringResource(R.string.settings_route_icons)
-        SettingsRoute.GESTURES -> stringResource(R.string.settings_route_gestures)
-        SettingsRoute.FONTS -> stringResource(R.string.settings_route_fonts)
-        SettingsRoute.NAV_SHORTCUTS -> stringResource(R.string.settings_route_nav_shortcuts)
-        SettingsRoute.PERMISSIONS -> stringResource(R.string.settings_route_permissions)
-        SettingsRoute.EDIT_DOCKS -> stringResource(R.string.settings_route_edit_docks)
-        SettingsRoute.ACTION_BOX_COMMANDS -> stringResource(R.string.action_box_commands_title)
-        SettingsRoute.ACTION_BOX_COMMAND_EDIT -> commandEditTitle(vm.commandEditId)
-        SettingsRoute.EXTRAS -> stringResource(R.string.settings_route_extras)
-        SettingsRoute.SOCIAL_BROWSER -> stringResource(R.string.settings_route_social_browser)
-        SettingsRoute.SOCIAL_BROWSER_ABSENT -> stringResource(R.string.settings_route_social_browser_absent)
-        SettingsRoute.SHARE_APK -> stringResource(R.string.settings_route_share_apk)
-        SettingsRoute.ABOUT -> stringResource(R.string.settings_route_about)
-        SettingsRoute.GLANCE -> stringResource(R.string.settings_route_glance)
-        SettingsRoute.CHATS -> stringResource(R.string.settings_route_chats)
-        SettingsRoute.MULTI -> stringResource(R.string.settings_route_multi)
+    DisposableEffect(Unit) { onDispose { SettingsFocus.clear() } }
+    LaunchedEffect(route) {
+        SettingsFocus.target?.let { if (it.route != route) SettingsFocus.clear() }
     }
+
+    val titleRes = settingsPageTitleRes(route)
+    val title = if (titleRes != null) stringResource(titleRes) else commandEditTitle(vm.commandEditId)
     val phoneBody = MaterialTheme.typography.bodyLarge.merge(
         androidx.compose.ui.text.TextStyle(fontFamily = chrome.font),
     )
@@ -405,23 +383,81 @@ private fun SettingsSearchField(value: String, onChange: (String) -> Unit) {
 }
 
 @Composable
+private fun SettingsSearchResults(vm: LauncherViewModel, query: String) {
+    val context = LocalContext.current
+    val muted = LocalMadTheme.current.colors.muted
+    val advanced = vm.appearanceSettings.showAdvanced
+    val independent = vm.independentActionBox
+    val multi = vm.multiOnHome()
+    val pageHits = settingsSearchHits().filter { hit ->
+        (!independent || hit.route in INDEPENDENT_SEARCH_ROUTES) &&
+            settingsQueryMatches(
+                hit.title,
+                hit.subtitle + " " + settingsPagePathText(context, hit.route),
+                SettingsIndex.keywords(hit.route),
+                query,
+            )
+    }
+    val settingHits = remember(query, advanced, independent, multi) {
+        SettingsIndex.settings
+            .filter { id ->
+                (!advanced && id.advancedOnly).not() &&
+                    (multi || id.route != SettingsRoute.MULTI) &&
+                    (!independent || id.availableInActionBoxOnly())
+            }
+            .map { id ->
+                SettingHit(
+                    id = id,
+                    title = context.getString(id.title),
+                    path = id.pathRes().joinToString(" > ") { context.getString(it) },
+                    summary = id.summary?.let { context.getString(it) }.orEmpty(),
+                )
+            }
+            .filter { hit -> settingsQueryMatches(hit.title, hit.summary + " " + hit.path, hit.id.keywords, query) }
+            .sortedBy { hit -> if (hit.title.contains(query.trim(), ignoreCase = true)) 0 else 1 }
+    }
+    if (pageHits.isEmpty() && settingHits.isEmpty()) {
+        Text(stringResource(R.string.settings_search_empty), color = muted, fontSize = 14.sp)
+        return
+    }
+    pageHits.forEach { hit ->
+        HubRow(hit.title, hit.subtitle) {
+            if (hit.route == SettingsRoute.ABOUT) vm.openAbout(SettingsRoute.HUB)
+            else vm.openSettingsFrom(hit.route, SettingsRoute.HUB)
+        }
+    }
+    settingHits.forEach { hit ->
+        HubRow(hit.title, if (hit.summary.isBlank()) hit.path else hit.path + "\n" + hit.summary) {
+            SettingsFocus.request(hit.id)
+            vm.openSettingsFrom(hit.id.route, SettingsRoute.HUB)
+        }
+    }
+}
+
+private data class SettingHit(val id: SettingId, val title: String, val path: String, val summary: String)
+
+/** Pages that exist in the Action Box settings app. */
+private val INDEPENDENT_SEARCH_ROUTES = setOf(
+    SettingsRoute.ACTION_BOX_COMMANDS,
+    SettingsRoute.PERMISSIONS,
+    SettingsRoute.EXTRAS,
+    SettingsRoute.ABOUT,
+)
+
+private fun SettingId.availableInActionBoxOnly(): Boolean =
+    (route == SettingsRoute.ACTION_BOX_COMMANDS || route == SettingsRoute.EXTRAS) &&
+        this != SettingId.MAD_RECENTS && this != SettingId.RUN_SETUP
+
+private fun settingsPagePathText(context: android.content.Context, route: SettingsRoute): String =
+    settingsPagePathRes(route).joinToString(" > ") { context.getString(it) }
+
+
+@Composable
 private fun SettingsHub(vm: LauncherViewModel) {
     var query by remember { mutableStateOf("") }
     SettingsSearchField(query) { query = it }
-    val hits = settingsSearchHits().filter { hit ->
-        settingsQueryMatches(hit.title, hit.subtitle, SettingsIndex.keywords(hit.route), query)
-    }
     if (query.isNotBlank()) {
-        if (hits.isEmpty()) {
-            Text(stringResource(R.string.settings_search_empty), color = LocalMadTheme.current.colors.muted, fontSize = 14.sp)
-        } else {
-            hits.forEach { hit ->
-                HubRow(hit.title, hit.subtitle) {
-                    if (hit.route == SettingsRoute.ABOUT) vm.openAbout(SettingsRoute.HUB)
-                    else vm.openSettingsFrom(hit.route, SettingsRoute.HUB)
-                }
-            }
-        }
+        SettingsSearchResults(vm, query)
         return
     }
     if (vm.independentActionBox) {
@@ -644,7 +680,7 @@ private fun ThemeActionBoxPage(vm: LauncherViewModel) {
         modifier = Modifier.padding(bottom = 4.dp),
     )
     ActionBoxPillPreview(vm)
-    ToggleRow(stringResource(R.string.action_box_theme_light), s.actionBoxLight) {
+    ToggleRow(SettingId.ACTION_BOX_LIGHT, s.actionBoxLight) {
         vm.patchAppearanceDraft { it.copy(actionBoxLight = !it.actionBoxLight) }
     }
     MadLookChoices(
@@ -750,32 +786,36 @@ private fun ThemeStylePage(vm: LauncherViewModel) {
         onBlue = theme.colors.bg,
     )
     val chrome = s.lookChrome(theme.colors)
-    SectionLabel(stringResource(R.string.theme_mix_menu))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        menuShapeChoices().forEach { (id, label) ->
-            val on = s.activeMenuShape() == id
-            val shape = s.copy(menuShape = id, madLookChosen = true).menuOutline(18.dp)
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(lookCorner())
-                    .background(if (on) theme.colors.primary.copy(alpha = 0.28f) else theme.colors.secondary)
-                    .clickable { vm.patchAppearanceDraft { it.copy(menuShape = id) } }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            ) {
-                Box(
+    SettingTarget(SettingId.MENU_SHAPE) {
+        SectionLabel(stringResource(R.string.theme_mix_menu))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            menuShapeChoices().forEach { (id, label) ->
+                val on = s.activeMenuShape() == id
+                val shape = s.copy(menuShape = id, madLookChosen = true).menuOutline(18.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
-                        .size(width = 54.dp, height = 28.dp)
-                        .clip(shape)
-                        .background(theme.colors.card)
-                        .border(1.5.dp, if (on) theme.colors.primary else theme.colors.fg, shape),
-                )
-                Text(label, color = theme.colors.fg, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                        .clip(lookCorner())
+                        .background(if (on) theme.colors.primary.copy(alpha = 0.28f) else theme.colors.secondary)
+                        .clickable { vm.patchAppearanceDraft { it.copy(menuShape = id) } }
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 54.dp, height = 28.dp)
+                            .clip(shape)
+                            .background(theme.colors.card)
+                            .border(1.5.dp, if (on) theme.colors.primary else theme.colors.fg, shape),
+                    )
+                    Text(label, color = theme.colors.fg, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                }
             }
         }
     }
-    SurfaceShapeRow(stringResource(R.string.theme_style_widgets), s, s.widgetShape) { id ->
-        vm.patchAppearanceDraft { it.copy(widgetShape = id) }
+    SettingTarget(SettingId.WIDGET_SHAPE) {
+        SurfaceShapeRow(stringResource(R.string.theme_style_widgets), s, s.widgetShape) { id ->
+            vm.patchAppearanceDraft { it.copy(widgetShape = id) }
+        }
     }
     SectionLabel(stringResource(R.string.theme_mix_heading))
     Text(
@@ -784,48 +824,52 @@ private fun ThemeStylePage(vm: LauncherViewModel) {
         fontSize = 12.sp,
         lineHeight = 16.sp,
     )
-    RangeSlider(stringResource(R.string.theme_mix_window_corners), if (s.lookRadius >= 0f) s.lookRadius else chrome.radius.value, 0f, 36f, onFinished = { vm.commitAppearanceDraft() }) { v ->
+    RangeSlider(SettingId.LOOK_WINDOW_CORNERS, if (s.lookRadius >= 0f) s.lookRadius else chrome.radius.value, 0f, 36f, onFinished = { vm.commitAppearanceDraft() }) { v ->
         vm.patchAppearanceDraft(live = true) { it.copy(lookRadius = v) }
     }
-    RangeSlider(stringResource(R.string.theme_mix_row_corners), if (s.lookRowRadius >= 0f) s.lookRowRadius else chrome.rowRadius.value, 0f, 28f, onFinished = { vm.commitAppearanceDraft() }) { v ->
+    RangeSlider(SettingId.LOOK_ROW_CORNERS, if (s.lookRowRadius >= 0f) s.lookRowRadius else chrome.rowRadius.value, 0f, 28f, onFinished = { vm.commitAppearanceDraft() }) { v ->
         vm.patchAppearanceDraft(live = true) { it.copy(lookRowRadius = v) }
     }
-    RangeSlider(stringResource(R.string.theme_mix_fill), if (s.lookFill >= 0f) s.lookFill else chrome.fill.alpha, 0.15f, 1f, onFinished = { vm.commitAppearanceDraft() }) { v ->
+    RangeSlider(SettingId.LOOK_FILL, if (s.lookFill >= 0f) s.lookFill else chrome.fill.alpha, 0.15f, 1f, onFinished = { vm.commitAppearanceDraft() }) { v ->
         vm.patchAppearanceDraft(live = true) { it.copy(lookFill = v) }
     }
-    RangeSlider(stringResource(R.string.theme_mix_shadow), if (s.lookShadow >= 0f) s.lookShadow else chrome.shadow.value, 0f, 24f, onFinished = { vm.commitAppearanceDraft() }) { v ->
+    RangeSlider(SettingId.LOOK_SHADOW, if (s.lookShadow >= 0f) s.lookShadow else chrome.shadow.value, 0f, 24f, onFinished = { vm.commitAppearanceDraft() }) { v ->
         vm.patchAppearanceDraft(live = true) { it.copy(lookShadow = v) }
     }
-    SectionLabel(stringResource(R.string.theme_mix_border))
-    val borders = LookBorderId.entries
-    SegmentedRow(
-        borders.map { borderName(it) },
-        borders.indexOf(s.lookBorder).coerceAtLeast(0),
-    ) { idx ->
-        vm.patchAppearanceDraft { it.copy(lookBorder = borders[idx]) }
+    SettingTarget(SettingId.LOOK_BORDER) {
+        SectionLabel(stringResource(R.string.theme_mix_border))
+        val borders = LookBorderId.entries
+        SegmentedRow(
+            borders.map { borderName(it) },
+            borders.indexOf(s.lookBorder).coerceAtLeast(0),
+        ) { idx ->
+            vm.patchAppearanceDraft { it.copy(lookBorder = borders[idx]) }
+        }
     }
-    Text(
-        stringResource(R.string.theme_mix_reset),
-        color = theme.colors.primary,
-        fontSize = 13.sp,
-        modifier = Modifier
-            .clickable {
-                vm.patchAppearanceDraft {
-                    it.copy(
-                        lookRadius = -1f,
-                        lookRowRadius = -1f,
-                        lookFill = -1f,
-                        lookShadow = -1f,
-                        lookBorder = LookBorderId.PRESET,
-                        menuShape = MenuShapeId.STYLE,
-                        widgetShape = MenuShapeId.STYLE,
-                        pageShape = MenuShapeId.STYLE,
-                        drawerShape = MenuShapeId.STYLE,
-                    )
+    SettingTarget(SettingId.LOOK_RESET) {
+        Text(
+            stringResource(R.string.theme_mix_reset),
+            color = theme.colors.primary,
+            fontSize = 13.sp,
+            modifier = Modifier
+                .clickable {
+                    vm.patchAppearanceDraft {
+                        it.copy(
+                            lookRadius = -1f,
+                            lookRowRadius = -1f,
+                            lookFill = -1f,
+                            lookShadow = -1f,
+                            lookBorder = LookBorderId.PRESET,
+                            menuShape = MenuShapeId.STYLE,
+                            widgetShape = MenuShapeId.STYLE,
+                            pageShape = MenuShapeId.STYLE,
+                            drawerShape = MenuShapeId.STYLE,
+                        )
+                    }
                 }
-            }
-            .padding(top = 8.dp),
-    )
+                .padding(top = 8.dp),
+        )
+    }
 }
 
 private fun Color.toStoredArgb(): Long = toArgb().toLong() and 0xFFFFFFFFL
@@ -915,106 +959,122 @@ private fun ThemeColorsPage(vm: LauncherViewModel) {
         ColorSource.BW to stringResource(R.string.settings_palette_bw) to sourceColors(context, night, PaletteId.MONO, vm.wallpaperPalette),
         ColorSource.YOURS to stringResource(R.string.settings_palette_yours) to edited,
     )
-    sources.chunked(2).forEach { row ->
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        ) {
-            row.forEach { (labeled, colors) ->
-                val (id, label) = labeled
-                PaletteSourceCard(
-                    label = label,
-                    colors = colors,
-                    selected = selectedSource == id,
-                    onClick = { vm.applyColorSource(id) },
-                    modifier = Modifier.weight(1f),
-                )
+    SettingTarget(SettingId.COLOR_SOURCE) {
+        sources.chunked(2).forEach { row ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            ) {
+                row.forEach { (labeled, colors) ->
+                    val (id, label) = labeled
+                    PaletteSourceCard(
+                        label = label,
+                        colors = colors,
+                        selected = selectedSource == id,
+                        onClick = { vm.applyColorSource(id) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
-            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+        Text(
+            stringResource(R.string.settings_palette_hint),
+            color = LocalMadTheme.current.colors.muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
+        if (s.palette == PaletteId.WALLPAPER && vm.wallpaperPalette == null) {
+            Text(stringResource(R.string.settings_no_wallpaper_colors), color = LocalMadTheme.current.colors.muted, fontSize = 11.sp)
         }
     }
-    Text(
-        stringResource(R.string.settings_palette_hint),
-        color = LocalMadTheme.current.colors.muted,
-        fontSize = 11.sp,
-        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-    )
-    if (s.palette == PaletteId.WALLPAPER && vm.wallpaperPalette == null) {
-        Text(stringResource(R.string.settings_no_wallpaper_colors), color = LocalMadTheme.current.colors.muted, fontSize = 11.sp)
+    SettingTarget(SettingId.COLOR_LAUNCHER) {
+        LauncherColorRows(vm, base.applyLauncherColors(s.launcherColors))
     }
-    LauncherColorRows(vm, base.applyLauncherColors(s.launcherColors))
     SectionLabel(stringResource(R.string.action_box_pill_colors))
-    AccentColorPicker(
-        selectedArgb = s.actionBoxPillArgb,
-        onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillArgb = argb) } },
-        onPickFinished = { vm.commitAppearanceDraft() },
-        title = stringResource(R.string.action_box_pill_color),
-        subtitle = stringResource(R.string.action_box_pill_color_sub),
-    )
-    AccentColorPicker(
-        selectedArgb = s.actionBoxPillBorderArgb,
-        onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillBorderArgb = argb) } },
-        onPickFinished = { vm.commitAppearanceDraft() },
-        title = stringResource(R.string.action_box_pill_border),
-        subtitle = stringResource(R.string.action_box_pill_border_sub),
-    )
-    AccentColorPicker(
-        selectedArgb = s.actionBoxTextArgb,
-        onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxTextArgb = argb) } },
-        onPickFinished = { vm.commitAppearanceDraft() },
-        title = stringResource(R.string.action_box_text_color),
-        subtitle = stringResource(R.string.action_box_text_color_sub),
-    )
+    SettingTarget(SettingId.PILL_COLOR) {
+        AccentColorPicker(
+            selectedArgb = s.actionBoxPillArgb,
+            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillArgb = argb) } },
+            onPickFinished = { vm.commitAppearanceDraft() },
+            title = stringResource(R.string.action_box_pill_color),
+            subtitle = stringResource(R.string.action_box_pill_color_sub),
+        )
+    }
+    SettingTarget(SettingId.PILL_BORDER) {
+        AccentColorPicker(
+            selectedArgb = s.actionBoxPillBorderArgb,
+            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxPillBorderArgb = argb) } },
+            onPickFinished = { vm.commitAppearanceDraft() },
+            title = stringResource(R.string.action_box_pill_border),
+            subtitle = stringResource(R.string.action_box_pill_border_sub),
+        )
+    }
+    SettingTarget(SettingId.PILL_TEXT_COLOR) {
+        AccentColorPicker(
+            selectedArgb = s.actionBoxTextArgb,
+            onPick = { argb -> vm.patchAppearanceDraft(live = true) { it.copy(actionBoxTextArgb = argb) } },
+            onPickFinished = { vm.commitAppearanceDraft() },
+            title = stringResource(R.string.action_box_text_color),
+            subtitle = stringResource(R.string.action_box_text_color_sub),
+        )
+    }
     val glance = vm.glanceSettings
     val ink = theme.colors
     SectionLabel(stringResource(R.string.settings_route_glance))
-    glance.order.forEach { id ->
-        val fallback = glanceElementFallback(id, ink.fg, ink.primary, ink.muted)
-        AccentColorPicker(
-            selectedArgb = glance.colors[id] ?: fallback.toStoredArgb(),
-            onPick = { argb -> vm.patchGlance { it.copy(colors = it.colors + (id to argb)) } },
-            title = glanceElementColorTitle(id),
-            subtitle = glanceElementColorCaption(id),
-        )
-    }
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(stringResource(R.string.glance_background), color = ink.fg, fontSize = 15.sp)
-            Text(stringResource(R.string.glance_background_sub), color = ink.muted, fontSize = 12.sp)
+    SettingTarget(SettingId.GLANCE_COLORS) {
+        glance.order.forEach { id ->
+            val fallback = glanceElementFallback(id, ink.fg, ink.primary, ink.muted)
+            AccentColorPicker(
+                selectedArgb = glance.colors[id] ?: fallback.toStoredArgb(),
+                onPick = { argb -> vm.patchGlance { it.copy(colors = it.colors + (id to argb)) } },
+                title = glanceElementColorTitle(id),
+                subtitle = glanceElementColorCaption(id),
+            )
         }
-        MadSwitch(
-            checked = glance.background,
-            onCheckedChange = { on -> vm.patchGlance { it.copy(background = on) } },
-        )
     }
-    if (glance.background) {
-        AccentColorPicker(
-            selectedArgb = glance.backgroundArgb,
-            onPick = { argb -> vm.patchGlance { it.copy(backgroundArgb = argb) } },
-            title = stringResource(R.string.glance_background),
-            subtitle = stringResource(R.string.glance_background_sub),
-        )
+    SettingTarget(SettingId.GLANCE_BACKGROUND) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.glance_background), color = ink.fg, fontSize = 15.sp)
+                Text(stringResource(R.string.glance_background_sub), color = ink.muted, fontSize = 12.sp)
+            }
+            MadSwitch(
+                checked = glance.background,
+                onCheckedChange = { on -> vm.patchGlance { it.copy(background = on) } },
+            )
+        }
+        if (glance.background) {
+            AccentColorPicker(
+                selectedArgb = glance.backgroundArgb,
+                onPick = { argb -> vm.patchGlance { it.copy(backgroundArgb = argb) } },
+                title = stringResource(R.string.glance_background),
+                subtitle = stringResource(R.string.glance_background_sub),
+            )
+        }
     }
     val multiItems = vm.homePages.flatMap { it.items }.filter { it.widget == "multi" }
     multiItems.forEach { item ->
         val board = vm.multiBoardFor(item.id)
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.glance_page_glance), color = ink.fg, fontSize = 15.sp)
-                Text(stringResource(R.string.glance_background_sub), color = ink.muted, fontSize = 12.sp)
+        SettingTarget(SettingId.MULTI_BACKGROUND) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.glance_page_glance), color = ink.fg, fontSize = 15.sp)
+                    Text(stringResource(R.string.glance_background_sub), color = ink.muted, fontSize = 12.sp)
+                }
+                MadSwitch(
+                    checked = board.background,
+                    onCheckedChange = { on -> vm.patchMulti(item.id) { it.copy(background = on) } },
+                )
             }
-            MadSwitch(
-                checked = board.background,
-                onCheckedChange = { on -> vm.patchMulti(item.id) { it.copy(background = on) } },
-            )
-        }
-        if (board.background) {
-            AccentColorPicker(
-                selectedArgb = board.backgroundArgb,
-                onPick = { argb -> vm.patchMulti(item.id) { it.copy(backgroundArgb = argb) } },
-                title = stringResource(R.string.glance_background),
-                subtitle = stringResource(R.string.glance_background_sub),
-            )
+            if (board.background) {
+                AccentColorPicker(
+                    selectedArgb = board.backgroundArgb,
+                    onPick = { argb -> vm.patchMulti(item.id) { it.copy(backgroundArgb = argb) } },
+                    title = stringResource(R.string.glance_background),
+                    subtitle = stringResource(R.string.glance_background_sub),
+                )
+            }
         }
     }
 }
@@ -1023,33 +1083,35 @@ private fun ThemeColorsPage(vm: LauncherViewModel) {
 private fun ThemeTransparencyPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     SectionLabel(stringResource(R.string.settings_section_transparency))
-    ToggleRow(stringResource(R.string.theme_blur_search), s.blurEnabled) {
+    ToggleRow(SettingId.BLUR_SEARCH, s.blurEnabled) {
         vm.patchAppearanceDraft { it.copy(blurEnabled = !it.blurEnabled) }
     }
-    AlphaSlider(stringResource(R.string.settings_alpha_windows), s.windowAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(windowAlpha = v) } }
-    AlphaSlider(stringResource(R.string.settings_alpha_app_drawer), s.drawerAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(drawerAlpha = v) } }
-    AlphaSlider(stringResource(R.string.settings_alpha_dock), s.dockAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(dockAlpha = v) } }
-    AlphaSlider(stringResource(R.string.settings_alpha_widgets), s.widgetAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(widgetAlpha = v) } }
-    AlphaSlider(stringResource(R.string.settings_alpha_news), s.newsAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(newsAlpha = v) } }
+    AlphaSlider(SettingId.ALPHA_WINDOWS, s.windowAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(windowAlpha = v) } }
+    AlphaSlider(SettingId.ALPHA_DRAWER, s.drawerAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(drawerAlpha = v) } }
+    AlphaSlider(SettingId.ALPHA_DOCK, s.dockAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(dockAlpha = v) } }
+    AlphaSlider(SettingId.ALPHA_WIDGETS, s.widgetAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(widgetAlpha = v) } }
+    AlphaSlider(SettingId.ALPHA_NEWS, s.newsAlpha, onFinished = { vm.commitAppearanceDraft() }) { v -> vm.patchAppearanceDraft(live = true) { it.copy(newsAlpha = v) } }
 }
 
 @Composable
 private fun ThemeMotionPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     SectionLabel(stringResource(R.string.settings_section_page_switching))
-    LabeledOptionGrid(
-        options = PageEffectId.entries.map { it to pageEffectName(it) },
-        selected = s.pageEffect,
-        onPick = vm::setPageEffect,
-    )
-    Text(
-        stringResource(R.string.theme_motion_hint),
-        color = LocalMadTheme.current.colors.muted,
-        fontSize = 11.sp,
-        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
-    )
+    SettingTarget(SettingId.PAGE_EFFECT) {
+        LabeledOptionGrid(
+            options = PageEffectId.entries.map { it to pageEffectName(it) },
+            selected = s.pageEffect,
+            onPick = vm::setPageEffect,
+        )
+        Text(
+            stringResource(R.string.theme_motion_hint),
+            color = LocalMadTheme.current.colors.muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
+    }
     ToggleRow(
-        stringResource(R.string.settings_infinite_home_pages),
+        SettingId.INFINITE_PAGES,
         s.infiniteHomePages,
     ) { vm.setInfiniteHomePages(!s.infiniteHomePages) }
     Text(
@@ -1064,37 +1126,41 @@ private fun ThemeMotionPage(vm: LauncherViewModel) {
 private fun ThemeHomePage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     val theme = LocalMadTheme.current
-    SectionLabel(stringResource(R.string.home_style_title))
-    Text(
-        stringResource(R.string.home_style_settings_hint),
-        color = theme.colors.muted,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        modifier = Modifier.padding(bottom = 4.dp),
-    )
-    HomeStyleChoices(
-        selected = if (s.homeStyleChosen) s.homeStyle else null,
-        onSelect = { vm.applyHomeStyle(it) },
-        fg = theme.colors.fg,
-        muted = theme.colors.muted,
-        card = theme.colors.secondary,
-        line = theme.colors.border,
-        blue = theme.colors.blue,
-        onBlue = theme.colors.bg,
-    )
+    SettingTarget(SettingId.HOME_STYLE) {
+        SectionLabel(stringResource(R.string.home_style_title))
+        Text(
+            stringResource(R.string.home_style_settings_hint),
+            color = theme.colors.muted,
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+        HomeStyleChoices(
+            selected = if (s.homeStyleChosen) s.homeStyle else null,
+            onSelect = { vm.applyHomeStyle(it) },
+            fg = theme.colors.fg,
+            muted = theme.colors.muted,
+            card = theme.colors.secondary,
+            line = theme.colors.border,
+            blue = theme.colors.blue,
+            onBlue = theme.colors.bg,
+        )
+    }
     SectionLabel(stringResource(R.string.settings_section_page_grid))
     val gridSizes = HomeLayout.PAGE_GRID_SIZES
     val grid = s.homeGridSize.let { HomeLayout.normalizeGridSize(it) }
-    SegmentedRow(gridSizes.map { "${it}×$it" }, gridSizes.indexOf(grid)) { idx ->
-        vm.setDefaultHomeGridSize(gridSizes[idx])
+    SettingTarget(SettingId.PAGE_GRID) {
+        SegmentedRow(gridSizes.map { "${it}×$it" }, gridSizes.indexOf(grid)) { idx ->
+            vm.setDefaultHomeGridSize(gridSizes[idx])
+        }
+        HomeGridPreview(grid, theme.colors.primary)
+        Text(
+            stringResource(R.string.settings_page_grid_hint),
+            color = LocalMadTheme.current.colors.muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
+        )
     }
-    HomeGridPreview(grid, theme.colors.primary)
-    Text(
-        stringResource(R.string.settings_page_grid_hint),
-        color = LocalMadTheme.current.colors.muted,
-        fontSize = 11.sp,
-        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp),
-    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1107,7 +1173,7 @@ private fun ThemeHomePage(vm: LauncherViewModel) {
         Text(vm.date, color = theme.colors.primary, fontSize = 12.sp, modifier = Modifier.align(Alignment.BottomStart))
     }
     ToggleRow(
-        stringResource(R.string.settings_landscape_rotate),
+        SettingId.LANDSCAPE_ROTATE,
         s.landscapeRotateContents,
     ) {
         vm.patchAppearanceDraft { it.copy(landscapeRotateContents = !it.landscapeRotateContents) }
@@ -1220,97 +1286,113 @@ private fun IconsPage(vm: LauncherViewModel) {
             modifier = Modifier.weight(1f).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(stringResource(R.string.settings_section_shape), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            ShapeOptionGrid(
-                shapes = listOf(
-                    IconShapeId.ADAPTIVE,
-                    IconShapeId.ROUNDED_SQUARE,
-                    IconShapeId.SQUARE,
-                    IconShapeId.STEPPED,
-                    IconShapeId.CHAMFER,
-                    IconShapeId.SQUIRCLE,
-                    IconShapeId.CIRCLE,
-                    IconShapeId.TEARDROP,
-                    IconShapeId.HEXAGON,
-                    IconShapeId.DIAMOND,
-                ),
-                selected = s.iconShape,
-                onPick = vm::setIconShape,
-            )
-            Text(stringResource(R.string.settings_section_icon_finish), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            LabeledOptionGrid(
-                options = listOf(
-                    IconFinishId.PLAIN to stringResource(R.string.settings_icon_finish_plain),
-                    IconFinishId.SHINE to stringResource(R.string.settings_icon_finish_shine),
-                    IconFinishId.RIVET to stringResource(R.string.settings_icon_finish_rivet),
-                    IconFinishId.EINK to stringResource(R.string.settings_icon_finish_eink),
-                ),
-                selected = s.iconFinish,
-                onPick = vm::setIconFinish,
-            )
-            Text(stringResource(R.string.settings_section_icon_style), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(stringResource(R.string.settings_icon_style_hint), color = c.muted, fontSize = 12.sp)
-            IconStyleSection(vm)
-            Text(stringResource(R.string.settings_icon_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            MadSlider(
-                value = s.homeIconSizeDp,
-                onValueChange = { v -> vm.applyHomeIconSize(v, live = true) },
-                onValueChangeFinished = { vm.applyHomeIconSize(vm.appearanceDraft.homeIconSizeDp) },
-                valueRange = 40f..88f,
-            )
-            Text(stringResource(R.string.settings_icon_size_hint), color = c.muted, fontSize = 11.sp)
-            ToggleRow(stringResource(R.string.settings_sync_dock_icons), s.syncDockIcons) {
+            SettingTarget(SettingId.ICON_SHAPE) {
+                Text(stringResource(R.string.settings_section_shape), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                ShapeOptionGrid(
+                    shapes = listOf(
+                        IconShapeId.ADAPTIVE,
+                        IconShapeId.ROUNDED_SQUARE,
+                        IconShapeId.SQUARE,
+                        IconShapeId.STEPPED,
+                        IconShapeId.CHAMFER,
+                        IconShapeId.SQUIRCLE,
+                        IconShapeId.CIRCLE,
+                        IconShapeId.TEARDROP,
+                        IconShapeId.HEXAGON,
+                        IconShapeId.DIAMOND,
+                    ),
+                    selected = s.iconShape,
+                    onPick = vm::setIconShape,
+                )
+            }
+            SettingTarget(SettingId.ICON_FINISH) {
+                Text(stringResource(R.string.settings_section_icon_finish), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                LabeledOptionGrid(
+                    options = listOf(
+                        IconFinishId.PLAIN to stringResource(R.string.settings_icon_finish_plain),
+                        IconFinishId.SHINE to stringResource(R.string.settings_icon_finish_shine),
+                        IconFinishId.RIVET to stringResource(R.string.settings_icon_finish_rivet),
+                        IconFinishId.EINK to stringResource(R.string.settings_icon_finish_eink),
+                    ),
+                    selected = s.iconFinish,
+                    onPick = vm::setIconFinish,
+                )
+            }
+            SettingTarget(SettingId.ICON_STYLE) {
+                Text(stringResource(R.string.settings_section_icon_style), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(stringResource(R.string.settings_icon_style_hint), color = c.muted, fontSize = 12.sp)
+                IconStyleSection(vm)
+            }
+            SettingTarget(SettingId.ICON_SIZE) {
+                Text(stringResource(R.string.settings_icon_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                MadSlider(
+                    value = s.homeIconSizeDp,
+                    onValueChange = { v -> vm.applyHomeIconSize(v, live = true) },
+                    onValueChangeFinished = { vm.applyHomeIconSize(vm.appearanceDraft.homeIconSizeDp) },
+                    valueRange = 40f..88f,
+                )
+                Text(stringResource(R.string.settings_icon_size_hint), color = c.muted, fontSize = 11.sp)
+            }
+            ToggleRow(SettingId.SYNC_DOCK_ICONS, s.syncDockIcons) {
                 vm.setSyncDockIcons(!s.syncDockIcons)
             }
             Text(stringResource(R.string.settings_sync_dock_icons_hint), color = c.muted, fontSize = 11.sp)
-            Text(stringResource(R.string.settings_icon_label_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            MadSlider(
-                value = s.iconLabelSizeSp.coerceIn(9f, 16f),
-                onValueChange = { v -> vm.applyIconLabelSize(v, live = true) },
-                onValueChangeFinished = { vm.applyIconLabelSize(vm.appearanceDraft.iconLabelSizeSp) },
-                valueRange = 9f..16f,
-            )
-            Text(stringResource(R.string.settings_icon_label_hint), color = c.muted, fontSize = 11.sp)
+            SettingTarget(SettingId.ICON_LABEL_SIZE) {
+                Text(stringResource(R.string.settings_icon_label_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                MadSlider(
+                    value = s.iconLabelSizeSp.coerceIn(9f, 16f),
+                    onValueChange = { v -> vm.applyIconLabelSize(v, live = true) },
+                    onValueChangeFinished = { vm.applyIconLabelSize(vm.appearanceDraft.iconLabelSizeSp) },
+                    valueRange = 9f..16f,
+                )
+                Text(stringResource(R.string.settings_icon_label_hint), color = c.muted, fontSize = 11.sp)
+            }
             Text(stringResource(R.string.settings_section_icon_bg), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            AlphaSlider(stringResource(R.string.settings_alpha_icon_bg), s.iconBgAlpha, onFinished = { vm.commitAppearanceDraft() }) { v ->
+            AlphaSlider(SettingId.ICON_BG_ALPHA, s.iconBgAlpha, onFinished = { vm.commitAppearanceDraft() }) { v ->
                 vm.patchAppearanceDraft(live = true) { it.copy(iconBgAlpha = v) }
             }
             Text(stringResource(R.string.settings_icon_bg_hint), color = c.muted, fontSize = 11.sp)
-            Text(stringResource(R.string.settings_folders), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            LabeledOptionGrid(
-                options = listOf(
-                    FolderViewId.GRID to stringResource(R.string.settings_folder_grid),
-                    FolderViewId.STACK to stringResource(R.string.settings_folder_stack),
-                    FolderViewId.BADGE to stringResource(R.string.settings_folder_badge),
-                ),
-                selected = s.folderView,
-                onPick = { view -> vm.patchAppearanceDraft { it.copy(folderView = view) } },
-            )
-            Text(stringResource(R.string.settings_section_badges), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            LabeledOptionGrid(
-                options = listOf(
-                    IconBadgeStyle.OFF to stringResource(R.string.settings_badge_off),
-                    IconBadgeStyle.DOT to stringResource(R.string.settings_badge_dot),
-                    IconBadgeStyle.NUMBER to stringResource(R.string.settings_badge_number),
-                ),
-                selected = s.iconBadgeStyle,
-                onPick = { style -> vm.patchAppearanceDraft { it.copy(iconBadgeStyle = style) } },
-            )
-            ToggleRow(stringResource(R.string.action_box_show_marks), s.showSearchMarks) {
+            SettingTarget(SettingId.FOLDER_VIEW) {
+                Text(stringResource(R.string.settings_folders), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                LabeledOptionGrid(
+                    options = listOf(
+                        FolderViewId.GRID to stringResource(R.string.settings_folder_grid),
+                        FolderViewId.STACK to stringResource(R.string.settings_folder_stack),
+                        FolderViewId.BADGE to stringResource(R.string.settings_folder_badge),
+                    ),
+                    selected = s.folderView,
+                    onPick = { view -> vm.patchAppearanceDraft { it.copy(folderView = view) } },
+                )
+            }
+            SettingTarget(SettingId.BADGE_STYLE) {
+                Text(stringResource(R.string.settings_section_badges), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                LabeledOptionGrid(
+                    options = listOf(
+                        IconBadgeStyle.OFF to stringResource(R.string.settings_badge_off),
+                        IconBadgeStyle.DOT to stringResource(R.string.settings_badge_dot),
+                        IconBadgeStyle.NUMBER to stringResource(R.string.settings_badge_number),
+                    ),
+                    selected = s.iconBadgeStyle,
+                    onPick = { style -> vm.patchAppearanceDraft { it.copy(iconBadgeStyle = style) } },
+                )
+            }
+            ToggleRow(SettingId.SEARCH_MARKS, s.showSearchMarks) {
                 vm.patchAppearanceDraft { it.copy(showSearchMarks = !it.showSearchMarks) }
             }
             Text(stringResource(R.string.action_box_show_marks_sub), color = c.muted, fontSize = 11.sp)
-            Text(stringResource(R.string.settings_section_icon_pack), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            HubRow(
-                stringResource(R.string.settings_icon_default),
-                if (s.iconPackPackage.isBlank()) {
-                    stringResource(R.string.settings_icon_default_on)
-                } else {
-                    stringResource(R.string.settings_icon_default_reset)
-                },
-            ) { vm.setIconPack("") }
-            vm.iconPacks.forEach { pack ->
-                HubRow(pack.label, pack.packageName) { vm.setIconPack(pack.packageName) }
+            SettingTarget(SettingId.ICON_PACK) {
+                Text(stringResource(R.string.settings_section_icon_pack), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                HubRow(
+                    stringResource(R.string.settings_icon_default),
+                    if (s.iconPackPackage.isBlank()) {
+                        stringResource(R.string.settings_icon_default_on)
+                    } else {
+                        stringResource(R.string.settings_icon_default_reset)
+                    },
+                ) { vm.setIconPack("") }
+                vm.iconPacks.forEach { pack ->
+                    HubRow(pack.label, pack.packageName) { vm.setIconPack(pack.packageName) }
+                }
             }
         }
     }
@@ -1449,27 +1531,31 @@ private fun <T> LabeledOptionGrid(
 @Composable
 private fun GesturesPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
-    ToggleRow(stringResource(R.string.gesture_lock_layout), s.lockHomeLayout) {
+    ToggleRow(SettingId.LOCK_LAYOUT, s.lockHomeLayout) {
         vm.patchAppearanceDraft { it.copy(lockHomeLayout = !it.lockHomeLayout) }
     }
     if (s.showAdvanced) {
-        Text(stringResource(R.string.gesture_long_press), color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        MadSlider(
-            value = (if (s.iconLongPressMs <= 0) 400 else s.iconLongPressMs).toFloat(),
-            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(iconLongPressMs = v.toInt()) } },
-            onValueChangeFinished = { vm.commitAppearanceDraft() },
-            valueRange = 250f..800f,
-        )
-        Text(stringResource(R.string.gesture_drag_distance), color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-        MadSlider(
-            value = s.iconDragSlopDp.coerceIn(12f, 48f),
-            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(iconDragSlopDp = v) } },
-            onValueChangeFinished = { vm.commitAppearanceDraft() },
-            valueRange = 12f..48f,
-        )
+        SettingTarget(SettingId.LONG_PRESS_DELAY) {
+            Text(stringResource(R.string.gesture_long_press), color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            MadSlider(
+                value = (if (s.iconLongPressMs <= 0) 400 else s.iconLongPressMs).toFloat(),
+                onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(iconLongPressMs = v.toInt()) } },
+                onValueChangeFinished = { vm.commitAppearanceDraft() },
+                valueRange = 250f..800f,
+            )
+        }
+        SettingTarget(SettingId.DRAG_DISTANCE) {
+            Text(stringResource(R.string.gesture_drag_distance), color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+            MadSlider(
+                value = s.iconDragSlopDp.coerceIn(12f, 48f),
+                onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(iconDragSlopDp = v) } },
+                onValueChangeFinished = { vm.commitAppearanceDraft() },
+                valueRange = 12f..48f,
+            )
+        }
     }
     ToggleRow(
-        stringResource(R.string.gesture_landscape_enabled),
+        SettingId.LANDSCAPE_GESTURES,
         s.landscapeGesturesEnabled,
     ) {
         vm.patchAppearanceDraft { it.copy(landscapeGesturesEnabled = !it.landscapeGesturesEnabled) }
@@ -1488,7 +1574,8 @@ private fun GesturesPage(vm: LauncherViewModel) {
         } else {
             current
         }
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        val settingId = SettingId.forGesture(gesture) ?: return@forEach
+        SettingTarget(settingId, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), spacing = 0.dp) {
             Text(gestureLabel(gesture), color = LocalMadTheme.current.colors.fg, fontWeight = FontWeight.Medium)
             Text(gestureActionLabel(shown, experimental), color = LocalMadTheme.current.colors.muted, fontSize = 12.sp)
             FlowRowPicker(MadShadeWindows.gestureActions(experimental), shown, experimental) { picked ->
@@ -1516,44 +1603,48 @@ private fun FontsPage(vm: LauncherViewModel, onPickFont: () -> Unit) {
         fontSize = 12.sp,
         lineHeight = 16.sp,
     )
-    SectionLabel(stringResource(R.string.settings_font_label))
-    val choices = listOf(
-        MadFontId.SYSTEM to stringResource(R.string.settings_font_system),
-        MadFontId.PAPER to stringResource(R.string.mad_look_paper_title),
-        MadFontId.GLASS to stringResource(R.string.mad_look_glass_title),
-        MadFontId.SIGNAL to stringResource(R.string.mad_look_signal_title),
-        MadFontId.INK to stringResource(R.string.mad_look_ink_title),
-        MadFontId.SHELF to stringResource(R.string.mad_look_shelf_title),
-        MadFontId.BLOOM to stringResource(R.string.mad_look_bloom_title),
-        MadFontId.BIT_8 to stringResource(R.string.mad_look_bit8_title),
-        MadFontId.BIT_16 to stringResource(R.string.mad_look_bit16_title),
-        MadFontId.BIT_32 to stringResource(R.string.mad_look_bit32_title),
-        MadFontId.BIT_64 to stringResource(R.string.mad_look_bit64_title),
-    )
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        choices.forEach { (id, label) ->
-            val on = s.fontChoice == id
-            Text(
-                label,
-                color = if (on) theme.colors.bg else theme.colors.fg,
-                fontSize = 13.sp,
-                fontFamily = s.copy(fontChoice = id).lookTypeface(),
-                modifier = Modifier
-                    .clip(lookCorner())
-                    .background(if (on) theme.colors.primary else theme.colors.secondary)
-                    .clickable { vm.patchAppearanceDraft { it.copy(fontChoice = id) } }
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-            )
+    SettingTarget(SettingId.FONT_CHOICE) {
+        SectionLabel(stringResource(R.string.settings_font_label))
+        val choices = listOf(
+            MadFontId.SYSTEM to stringResource(R.string.settings_font_system),
+            MadFontId.PAPER to stringResource(R.string.mad_look_paper_title),
+            MadFontId.GLASS to stringResource(R.string.mad_look_glass_title),
+            MadFontId.SIGNAL to stringResource(R.string.mad_look_signal_title),
+            MadFontId.INK to stringResource(R.string.mad_look_ink_title),
+            MadFontId.SHELF to stringResource(R.string.mad_look_shelf_title),
+            MadFontId.BLOOM to stringResource(R.string.mad_look_bloom_title),
+            MadFontId.BIT_8 to stringResource(R.string.mad_look_bit8_title),
+            MadFontId.BIT_16 to stringResource(R.string.mad_look_bit16_title),
+            MadFontId.BIT_32 to stringResource(R.string.mad_look_bit32_title),
+            MadFontId.BIT_64 to stringResource(R.string.mad_look_bit64_title),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            choices.forEach { (id, label) ->
+                val on = s.fontChoice == id
+                Text(
+                    label,
+                    color = if (on) theme.colors.bg else theme.colors.fg,
+                    fontSize = 13.sp,
+                    fontFamily = s.copy(fontChoice = id).lookTypeface(),
+                    modifier = Modifier
+                        .clip(lookCorner())
+                        .background(if (on) theme.colors.primary else theme.colors.secondary)
+                        .clickable { vm.patchAppearanceDraft { it.copy(fontChoice = id) } }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
         }
     }
-    HubRow(
-        stringResource(R.string.settings_font_choose),
-        if (path.isBlank()) stringResource(R.string.settings_font_none) else path.substringAfterLast('/'),
-    ) {
-        if (path.isNotBlank() && s.fontChoice != MadFontId.FILE) {
-            vm.patchAppearanceDraft { it.copy(fontChoice = MadFontId.FILE) }
-        } else {
-            onPickFont()
+    SettingTarget(SettingId.FONT_FILE) {
+        HubRow(
+            stringResource(R.string.settings_font_choose),
+            if (path.isBlank()) stringResource(R.string.settings_font_none) else path.substringAfterLast('/'),
+        ) {
+            if (path.isNotBlank() && s.fontChoice != MadFontId.FILE) {
+                vm.patchAppearanceDraft { it.copy(fontChoice = MadFontId.FILE) }
+            } else {
+                onPickFont()
+            }
         }
     }
 }
@@ -1561,31 +1652,37 @@ private fun FontsPage(vm: LauncherViewModel, onPickFont: () -> Unit) {
 @Composable
 private fun ThemeDrawerPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
-    SurfaceShapeRow(stringResource(R.string.theme_style_drawer), s, s.drawerShape) { id ->
-        vm.patchAppearanceDraft { it.copy(drawerShape = id) }
+    SettingTarget(SettingId.DRAWER_SHAPE) {
+        SurfaceShapeRow(stringResource(R.string.theme_style_drawer), s, s.drawerShape) { id ->
+            vm.patchAppearanceDraft { it.copy(drawerShape = id) }
+        }
     }
-    SectionLabel(stringResource(R.string.theme_drawer_layout))
-    val layouts = DrawerLayoutId.entries
-    SegmentedRow(
-        listOf(
-            stringResource(R.string.settings_drawer_list),
-            "4",
-            "5",
-            "6",
-        ),
-        layouts.indexOf(s.drawerLayout).coerceAtLeast(0),
-    ) { idx ->
-        vm.patchAppearanceDraft { it.copy(drawerLayout = layouts[idx]) }
+    SettingTarget(SettingId.DRAWER_LAYOUT) {
+        SectionLabel(stringResource(R.string.theme_drawer_layout))
+        val layouts = DrawerLayoutId.entries
+        SegmentedRow(
+            listOf(
+                stringResource(R.string.settings_drawer_list),
+                "4",
+                "5",
+                "6",
+            ),
+            layouts.indexOf(s.drawerLayout).coerceAtLeast(0),
+        ) { idx ->
+            vm.patchAppearanceDraft { it.copy(drawerLayout = layouts[idx]) }
+        }
     }
-    SectionLabel(stringResource(R.string.theme_drawer_sort))
-    val sorts = DrawerSortId.entries
-    SegmentedRow(
-        listOf("A–Z", "Z–A", stringResource(R.string.theme_drawer_most_used)),
-        sorts.indexOf(s.drawerSort).coerceAtLeast(0),
-    ) { idx ->
-        vm.setDrawerSort(sorts[idx])
+    SettingTarget(SettingId.DRAWER_SORT) {
+        SectionLabel(stringResource(R.string.theme_drawer_sort))
+        val sorts = DrawerSortId.entries
+        SegmentedRow(
+            listOf("A–Z", "Z–A", stringResource(R.string.theme_drawer_most_used)),
+            sorts.indexOf(s.drawerSort).coerceAtLeast(0),
+        ) { idx ->
+            vm.setDrawerSort(sorts[idx])
+        }
     }
-    AlphaSlider(stringResource(R.string.settings_alpha_app_drawer), s.drawerAlpha, onFinished = { vm.commitAppearanceDraft() }) { v ->
+    AlphaSlider(SettingId.ALPHA_DRAWER, s.drawerAlpha, onFinished = { vm.commitAppearanceDraft() }) { v ->
         vm.patchAppearanceDraft(live = true) { it.copy(drawerAlpha = v) }
     }
 }
@@ -1594,7 +1691,7 @@ private fun ThemeDrawerPage(vm: LauncherViewModel) {
 private fun NavShortcutsPage(vm: LauncherViewModel) {
     val s = vm.appearanceDraft
     val c = LocalMadTheme.current.colors
-    ToggleRow(stringResource(R.string.settings_experimental_nav_shortcuts), vm.useNavShortcuts) {
+    ToggleRow(SettingId.NAV_ENABLED, vm.useNavShortcuts) {
         vm.setExperimentalNavShortcuts(!vm.useNavShortcuts)
     }
     if (!com.madlauncher.platform.MadOsRuntime.isMadOs(LocalContext.current)) {
@@ -1610,105 +1707,107 @@ private fun NavShortcutsPage(vm: LauncherViewModel) {
         MadShadeWindows.navKinds(vm.useMadShadeWindows).forEach { kind ->
             val placement = NavShortcutPlacements.placementOf(s.navShortcutSlots, kind)
             val enabled = placement.isActive
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Column(Modifier.weight(1f)) {
-                    val slot = s.navShortcutSlots.firstOrNull { it.kind == kind }
-                    Text(
-                        slot?.title?.takeIf { it.isNotBlank() } ?: navKindLabel(kind, false),
-                        color = c.fg,
-                        fontSize = 14.sp,
-                    )
-                    if (slot?.actionNeedsAccessibility() == true) {
+            SettingTarget(SettingId.forNavKind(kind), spacing = 0.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        val slot = s.navShortcutSlots.firstOrNull { it.kind == kind }
                         Text(
-                            stringResource(R.string.shortcut_power_needs_access),
-                            color = c.muted,
-                            fontSize = 11.sp,
+                            slot?.title?.takeIf { it.isNotBlank() } ?: navKindLabel(kind, false),
+                            color = c.fg,
+                            fontSize = 14.sp,
+                        )
+                        if (slot?.actionNeedsAccessibility() == true) {
+                            Text(
+                                stringResource(R.string.shortcut_power_needs_access),
+                                color = c.muted,
+                                fontSize = 11.sp,
+                            )
+                        }
+                        if (enabled) {
+                            Text(
+                                stringResource(R.string.settings_nav_change),
+                                color = c.primary,
+                                fontSize = 12.sp,
+                                modifier = Modifier.clickable { vm.editNavShortcut(kind) },
+                            )
+                        }
+                        val actions = listOf(
+                            com.madlauncher.data.GestureActionId.APP_DRAWER to stringResource(R.string.gesture_action_app_drawer),
+                            com.madlauncher.data.GestureActionId.SEARCH to stringResource(R.string.gesture_action_search),
+                            com.madlauncher.data.GestureActionId.NOTIFICATIONS to stringResource(R.string.gesture_action_notifications),
+                            com.madlauncher.data.GestureActionId.QUICK_SETTINGS to stringResource(R.string.gesture_action_quick_settings),
+                            com.madlauncher.data.GestureActionId.RECENTS to stringResource(R.string.gesture_action_recents),
+                            com.madlauncher.data.GestureActionId.CUSTOMIZE to stringResource(R.string.gesture_action_customize),
+                            com.madlauncher.data.GestureActionId.LOCK_SCREEN to stringResource(R.string.gesture_action_lock_screen),
+                        )
+                        val current = when (slot?.launchKey()) {
+                            "mad-shade:notifications", "mad-gesture:NOTIFICATIONS" -> com.madlauncher.data.GestureActionId.NOTIFICATIONS
+                            "mad-shade:quicksettings", "mad-gesture:QUICK_SETTINGS" -> com.madlauncher.data.GestureActionId.QUICK_SETTINGS
+                            else -> slot?.launchKey()?.removePrefix("mad-gesture:")?.let { name ->
+                                runCatching { com.madlauncher.data.GestureActionId.valueOf(name) }.getOrNull()
+                            }
+                        }
+                        LabeledOptionGrid(
+                            options = actions,
+                            selected = current ?: com.madlauncher.data.GestureActionId.NONE,
+                            onPick = { action ->
+                                val title = actions.first { it.first == action }.second
+                                vm.assignNavAction(kind, title, "mad-gesture:${action.name}")
+                            },
                         )
                     }
                     if (enabled) {
                         Text(
-                            stringResource(R.string.settings_nav_change),
-                            color = c.primary,
+                            navPlacementLabel(placement),
+                            color = c.muted,
                             fontSize = 12.sp,
-                            modifier = Modifier.clickable { vm.editNavShortcut(kind) },
                         )
-                    }
-                    val actions = listOf(
-                        com.madlauncher.data.GestureActionId.APP_DRAWER to stringResource(R.string.gesture_action_app_drawer),
-                        com.madlauncher.data.GestureActionId.SEARCH to stringResource(R.string.gesture_action_search),
-                        com.madlauncher.data.GestureActionId.NOTIFICATIONS to stringResource(R.string.gesture_action_notifications),
-                        com.madlauncher.data.GestureActionId.QUICK_SETTINGS to stringResource(R.string.gesture_action_quick_settings),
-                        com.madlauncher.data.GestureActionId.RECENTS to stringResource(R.string.gesture_action_recents),
-                        com.madlauncher.data.GestureActionId.CUSTOMIZE to stringResource(R.string.gesture_action_customize),
-                        com.madlauncher.data.GestureActionId.LOCK_SCREEN to stringResource(R.string.gesture_action_lock_screen),
-                    )
-                    val current = when (slot?.launchKey()) {
-                        "mad-shade:notifications", "mad-gesture:NOTIFICATIONS" -> com.madlauncher.data.GestureActionId.NOTIFICATIONS
-                        "mad-shade:quicksettings", "mad-gesture:QUICK_SETTINGS" -> com.madlauncher.data.GestureActionId.QUICK_SETTINGS
-                        else -> slot?.launchKey()?.removePrefix("mad-gesture:")?.let { name ->
-                            runCatching { com.madlauncher.data.GestureActionId.valueOf(name) }.getOrNull()
+                        Box(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(c.secondary)
+                                .clickable {
+                                    vm.patchAppearanceDraft { settings ->
+                                        settings.copy(
+                                            navShortcutSlots = NavShortcutPlacements.cycleChair(
+                                                settings.navShortcutSlots,
+                                                kind,
+                                            ),
+                                        )
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Outlined.CompareArrows,
+                                contentDescription = stringResource(R.string.settings_nav_swap_side),
+                                tint = c.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
                         }
                     }
-                    LabeledOptionGrid(
-                        options = actions,
-                        selected = current ?: com.madlauncher.data.GestureActionId.NONE,
-                        onPick = { action ->
-                            val title = actions.first { it.first == action }.second
-                            vm.assignNavAction(kind, title, "mad-gesture:${action.name}")
+                    MadSwitch(
+                        checked = enabled,
+                        onCheckedChange = { on ->
+                            vm.patchAppearanceDraft { settings ->
+                                settings.copy(
+                                    navShortcutSlots = NavShortcutPlacements.setEnabled(
+                                        settings.navShortcutSlots,
+                                        kind,
+                                        on,
+                                    ),
+                                )
+                            }
                         },
                     )
                 }
-                if (enabled) {
-                    Text(
-                        navPlacementLabel(placement),
-                        color = c.muted,
-                        fontSize = 12.sp,
-                    )
-                    Box(
-                        modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(c.secondary)
-                            .clickable {
-                                vm.patchAppearanceDraft { settings ->
-                                    settings.copy(
-                                        navShortcutSlots = NavShortcutPlacements.cycleChair(
-                                            settings.navShortcutSlots,
-                                            kind,
-                                        ),
-                                    )
-                                }
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.CompareArrows,
-                            contentDescription = stringResource(R.string.settings_nav_swap_side),
-                            tint = c.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-                MadSwitch(
-                    checked = enabled,
-                    onCheckedChange = { on ->
-                        vm.patchAppearanceDraft { settings ->
-                            settings.copy(
-                                navShortcutSlots = NavShortcutPlacements.setEnabled(
-                                    settings.navShortcutSlots,
-                                    kind,
-                                    on,
-                                ),
-                            )
-                        }
-                    },
-                )
             }
         }
     }
@@ -1733,7 +1832,7 @@ private fun MadRecentsBlock(vm: LauncherViewModel) {
     }
 
     ToggleRow(
-        stringResource(R.string.settings_experimental_mad_recents),
+        SettingId.MAD_RECENTS,
         vm.useMadRecents,
     ) {
         if (vm.useMadRecents) {
@@ -2311,18 +2410,18 @@ private fun EditDocksPage(vm: LauncherViewModel) {
     Text(stringResource(R.string.dock_bottom), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(modifier = Modifier.weight(1f)) {
-            ToggleRow(stringResource(R.string.dock_apps_button), s.showDockApps) {
+            ToggleRow(SettingId.DOCK_APPS_BUTTON, s.showDockApps) {
                 vm.patchAppearanceDraft { it.copy(showDockApps = !it.showDockApps) }
             }
         }
         Column(modifier = Modifier.weight(1f)) {
-            ToggleRow(stringResource(R.string.dock_action_box), s.showDockActionBox) {
+            ToggleRow(SettingId.DOCK_ACTION_BOX, s.showDockActionBox) {
                 vm.patchAppearanceDraft { it.copy(showDockActionBox = !it.showDockActionBox) }
             }
         }
     }
     val bottomFollows = s.syncDockIcons && s.dockFollowsIconSize
-    ToggleRow(stringResource(R.string.dock_match_icons), s.dockFollowsIconSize) {
+    ToggleRow(SettingId.DOCK_MATCH_ICONS, s.dockFollowsIconSize) {
         vm.setDockFollowsIconSize(!s.dockFollowsIconSize)
     }
     Text(
@@ -2330,28 +2429,32 @@ private fun EditDocksPage(vm: LauncherViewModel) {
         color = c.muted,
         fontSize = 11.sp,
     )
-    Text(stringResource(R.string.dock_height), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-    MadSlider(
-        value = s.dockHeightDp.coerceIn(56f, 148f),
-        onValueChange = { v ->
-            vm.patchAppearanceDraft(live = true) {
-                val cap = maxDockIconDp(v, it.iconLabelSizeSp)
-                it.copy(dockHeightDp = v, dockIconSizeDp = it.dockIconSizeDp.coerceIn(32f, cap))
-            }
-        },
-        onValueChangeFinished = { vm.commitAppearanceDraft() },
-        enabled = !bottomFollows,
-        valueRange = 56f..148f,
-    )
-    Text(stringResource(R.string.dock_icon_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-    MadSlider(
-        value = iconValue.coerceIn(32f, iconCap.coerceAtLeast(32f)),
-        onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(dockIconSizeDp = v) } },
-        onValueChangeFinished = { vm.commitAppearanceDraft() },
-        enabled = !bottomFollows,
-        valueRange = 32f..iconCap.coerceAtLeast(32.5f),
-    )
-    ToggleRow(stringResource(R.string.dock_second_row), s.dockSecondRow) {
+    SettingTarget(SettingId.DOCK_HEIGHT) {
+        Text(stringResource(R.string.dock_height), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        MadSlider(
+            value = s.dockHeightDp.coerceIn(56f, 148f),
+            onValueChange = { v ->
+                vm.patchAppearanceDraft(live = true) {
+                    val cap = maxDockIconDp(v, it.iconLabelSizeSp)
+                    it.copy(dockHeightDp = v, dockIconSizeDp = it.dockIconSizeDp.coerceIn(32f, cap))
+                }
+            },
+            onValueChangeFinished = { vm.commitAppearanceDraft() },
+            enabled = !bottomFollows,
+            valueRange = 56f..148f,
+        )
+    }
+    SettingTarget(SettingId.DOCK_ICON_SIZE) {
+        Text(stringResource(R.string.dock_icon_size), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        MadSlider(
+            value = iconValue.coerceIn(32f, iconCap.coerceAtLeast(32f)),
+            onValueChange = { v -> vm.patchAppearanceDraft(live = true) { it.copy(dockIconSizeDp = v) } },
+            onValueChangeFinished = { vm.commitAppearanceDraft() },
+            enabled = !bottomFollows,
+            valueRange = 32f..iconCap.coerceAtLeast(32.5f),
+        )
+    }
+    ToggleRow(SettingId.DOCK_SECOND_ROW, s.dockSecondRow) {
         vm.patchAppearanceDraft { it.copy(dockSecondRow = !it.dockSecondRow) }
     }
     Text(
@@ -2360,24 +2463,26 @@ private fun EditDocksPage(vm: LauncherViewModel) {
         fontSize = 11.sp,
         modifier = Modifier.padding(bottom = 4.dp),
     )
-    Text(stringResource(R.string.dock_visibility), color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-    SegmentedRow(
-        listOf(stringResource(R.string.dock_always_show), stringResource(R.string.dock_auto_hide)),
-        if (s.dockAutoHide.isAutoHide) 1 else 0,
-    ) { idx ->
-        vm.patchAppearanceDraft {
-            it.copy(dockAutoHide = if (idx == 1) DockAutoHide.AUTOMATIC else DockAutoHide.REGULAR)
+    SettingTarget(SettingId.DOCK_VISIBILITY) {
+        Text(stringResource(R.string.dock_visibility), color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+        SegmentedRow(
+            listOf(stringResource(R.string.dock_always_show), stringResource(R.string.dock_auto_hide)),
+            if (s.dockAutoHide.isAutoHide) 1 else 0,
+        ) { idx ->
+            vm.patchAppearanceDraft {
+                it.copy(dockAutoHide = if (idx == 1) DockAutoHide.AUTOMATIC else DockAutoHide.REGULAR)
+            }
         }
+        Text(
+            if (s.dockAutoHide.isAutoHide) {
+                stringResource(R.string.dock_auto_hide_hint)
+            } else {
+                stringResource(R.string.dock_always_show_hint)
+            },
+            color = c.muted,
+            fontSize = 11.sp,
+        )
     }
-    Text(
-        if (s.dockAutoHide.isAutoHide) {
-            stringResource(R.string.dock_auto_hide_hint)
-        } else {
-            stringResource(R.string.dock_always_show_hint)
-        },
-        color = c.muted,
-        fontSize = 11.sp,
-    )
     if (s.dockAutoHide.isAutoHide) {
         Text(
             stringResource(R.string.dock_auto_hide_bottom_warning),
@@ -2392,15 +2497,16 @@ private fun EditDocksPage(vm: LauncherViewModel) {
             EdgeSide.RIGHT -> stringResource(R.string.dock_right)
             EdgeSide.TOP -> stringResource(R.string.dock_top)
         }
+        val ids = side.settingIds()
         SectionLabel(label)
         val enabled = vm.hasEdgePanel(side)
-        ToggleRow(stringResource(R.string.dock_enabled), enabled) { vm.toggleEdgePanel(side) }
+        ToggleRow(ids.enabled, enabled) { vm.toggleEdgePanel(side) }
         if (enabled) {
             val panel = vm.edgePanel(side) ?: return@forEach
             val edgeFollows = s.syncDockIcons && panel.followIconSize
             val thickness = panel.thicknessDp.coerceIn(48f, 160f)
             val edgeCap = edgeIconDp(88f, thickness).coerceAtLeast(24f)
-            ToggleRow(stringResource(R.string.dock_match_icons), panel.followIconSize) {
+            ToggleRow(ids.matchIcons, panel.followIconSize) {
                 vm.setEdgeFollowsIconSize(side, !panel.followIconSize)
             }
             Text(
@@ -2408,44 +2514,50 @@ private fun EditDocksPage(vm: LauncherViewModel) {
                 color = c.muted,
                 fontSize = 11.sp,
             )
-            Text(
-                if (side == EdgeSide.TOP) stringResource(R.string.dock_height) else stringResource(R.string.dock_width),
-                color = c.fg,
-                fontSize = 13.sp,
-            )
-            MadSlider(
-                value = thickness,
-                onValueChange = { v -> vm.patchEdgePanel(side) { it.copy(thicknessDp = v) } },
-                enabled = !edgeFollows,
-                valueRange = 48f..160f,
-            )
-            Text(stringResource(R.string.dock_icon_size), color = c.fg, fontSize = 13.sp)
-            MadSlider(
-                value = panel.iconSizeDp.coerceIn(24f, edgeCap),
-                onValueChange = { v -> vm.patchEdgePanel(side) { it.copy(iconSizeDp = v) } },
-                enabled = !edgeFollows,
-                valueRange = 24f..edgeCap.coerceAtLeast(24.5f),
-            )
-            Text(stringResource(R.string.dock_visibility), color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
-            SegmentedRow(
-                listOf(stringResource(R.string.dock_always_show), stringResource(R.string.dock_auto_hide)),
-                if (panel.autoHide.isAutoHide) 1 else 0,
-            ) { idx ->
-                vm.patchEdgePanel(side) {
-                    it.copy(autoHide = if (idx == 1) DockAutoHide.AUTOMATIC else DockAutoHide.REGULAR)
-                }
+            SettingTarget(ids.size) {
+                Text(
+                    if (side == EdgeSide.TOP) stringResource(R.string.dock_height) else stringResource(R.string.dock_width),
+                    color = c.fg,
+                    fontSize = 13.sp,
+                )
+                MadSlider(
+                    value = thickness,
+                    onValueChange = { v -> vm.patchEdgePanel(side) { it.copy(thicknessDp = v) } },
+                    enabled = !edgeFollows,
+                    valueRange = 48f..160f,
+                )
             }
-            Text(
-                if (panel.autoHide.isAutoHide) {
-                    stringResource(R.string.dock_auto_hide_hint)
-                } else {
-                    stringResource(R.string.dock_always_show_hint)
-                },
-                color = c.muted,
-                fontSize = 11.sp,
-            )
+            SettingTarget(ids.iconSize) {
+                Text(stringResource(R.string.dock_icon_size), color = c.fg, fontSize = 13.sp)
+                MadSlider(
+                    value = panel.iconSizeDp.coerceIn(24f, edgeCap),
+                    onValueChange = { v -> vm.patchEdgePanel(side) { it.copy(iconSizeDp = v) } },
+                    enabled = !edgeFollows,
+                    valueRange = 24f..edgeCap.coerceAtLeast(24.5f),
+                )
+            }
+            SettingTarget(ids.visibility) {
+                Text(stringResource(R.string.dock_visibility), color = c.muted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                SegmentedRow(
+                    listOf(stringResource(R.string.dock_always_show), stringResource(R.string.dock_auto_hide)),
+                    if (panel.autoHide.isAutoHide) 1 else 0,
+                ) { idx ->
+                    vm.patchEdgePanel(side) {
+                        it.copy(autoHide = if (idx == 1) DockAutoHide.AUTOMATIC else DockAutoHide.REGULAR)
+                    }
+                }
+                Text(
+                    if (panel.autoHide.isAutoHide) {
+                        stringResource(R.string.dock_auto_hide_hint)
+                    } else {
+                        stringResource(R.string.dock_always_show_hint)
+                    },
+                    color = c.muted,
+                    fontSize = 11.sp,
+                )
+            }
             if (side == EdgeSide.LEFT || side == EdgeSide.RIGHT) {
-                ToggleRow(stringResource(R.string.dock_show_over_apps), panel.showOverApps) {
+                ToggleRow(ids.overApps!!, panel.showOverApps) {
                     val enabling = !panel.showOverApps
                     if (enabling && !android.provider.Settings.canDrawOverlays(context)) {
                         runCatching {
@@ -2562,7 +2674,7 @@ private fun ShareApkPage(vm: LauncherViewModel) {
 @Composable
 private fun ExtrasPage(vm: LauncherViewModel) {
     val c = LocalMadTheme.current.colors
-    ToggleRow(stringResource(R.string.extras_advanced), vm.appearanceSettings.showAdvanced) {
+    ToggleRow(SettingId.ADVANCED_TOOLS, vm.appearanceSettings.showAdvanced) {
         vm.patchAppearanceDraft { it.copy(showAdvanced = !it.showAdvanced) }
     }
     Text(
@@ -2586,21 +2698,27 @@ private fun ExtrasPage(vm: LauncherViewModel) {
         ) { vm.openSettingsRoute(SettingsRoute.SHARE_APK) }
     }
     if (!vm.independentActionBox) {
-        HubRow(
-            stringResource(R.string.extras_run_setup),
-            stringResource(R.string.extras_run_setup_sub),
-        ) {
-            vm.replaySetup()
-            vm.closeSettings()
+        SettingTarget(SettingId.RUN_SETUP) {
+            HubRow(
+                stringResource(R.string.extras_run_setup),
+                stringResource(R.string.extras_run_setup_sub),
+            ) {
+                vm.replaySetup()
+                vm.closeSettings()
+            }
         }
     }
-    SectionLabel(stringResource(R.string.extras_language_section))
-    Text(
-        stringResource(R.string.extras_language_follows_system),
-        color = c.muted,
-        fontSize = 12.sp,
-    )
-    ExtrasMessageForm(vm)
+    SettingTarget(SettingId.LANGUAGE) {
+        SectionLabel(stringResource(R.string.extras_language_section))
+        Text(
+            stringResource(R.string.extras_language_follows_system),
+            color = c.muted,
+            fontSize = 12.sp,
+        )
+    }
+    SettingTarget(SettingId.SEND_MESSAGE) {
+        ExtrasMessageForm(vm)
+    }
 }
 
 @Composable
@@ -2855,7 +2973,7 @@ fun MadSlider(
 
 @Composable
 private fun RangeSlider(
-    label: String,
+    id: SettingId,
     value: Float,
     min: Float,
     max: Float,
@@ -2863,43 +2981,49 @@ private fun RangeSlider(
     onChange: (Float) -> Unit,
 ) {
     val chrome = settingsLook()
-    Text(label, color = LocalMadTheme.current.colors.fg, style = MaterialTheme.typography.bodyLarge, fontFamily = chrome.font)
-    MadSlider(
-        value = value,
-        onValueChange = onChange,
-        onValueChangeFinished = onFinished,
-        valueRange = min..max,
-    )
+    SettingTarget(id) {
+        Text(stringResource(id.title), color = LocalMadTheme.current.colors.fg, style = MaterialTheme.typography.bodyLarge, fontFamily = chrome.font)
+        MadSlider(
+            value = value,
+            onValueChange = onChange,
+            onValueChangeFinished = onFinished,
+            valueRange = min..max,
+        )
+    }
 }
 
 @Composable
 private fun AlphaSlider(
-    label: String,
+    id: SettingId,
     value: Float,
     onFinished: () -> Unit = {},
     onChange: (Float) -> Unit,
 ) {
-    Text(label, color = LocalMadTheme.current.colors.fg, style = MaterialTheme.typography.bodyLarge)
-    MadSlider(
-        value = value,
-        onValueChange = onChange,
-        onValueChangeFinished = onFinished,
-        valueRange = 0f..1f,
-    )
+    SettingTarget(id) {
+        Text(stringResource(id.title), color = LocalMadTheme.current.colors.fg, style = MaterialTheme.typography.bodyLarge)
+        MadSlider(
+            value = value,
+            onValueChange = onChange,
+            onValueChangeFinished = onFinished,
+            valueRange = 0f..1f,
+        )
+    }
 }
 
 @Composable
-private fun ToggleRow(label: String, checked: Boolean, onToggle: () -> Unit) {
+private fun ToggleRow(id: SettingId, checked: Boolean, onToggle: () -> Unit) {
     val chrome = settingsLook()
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            label,
-            color = LocalMadTheme.current.colors.fg,
-            style = MaterialTheme.typography.bodyLarge,
-            fontFamily = chrome.font,
-            modifier = Modifier.weight(1f),
-        )
-        MadSwitch(checked = checked, onCheckedChange = { onToggle() })
+    SettingTarget(id) {
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                stringResource(id.title),
+                color = LocalMadTheme.current.colors.fg,
+                style = MaterialTheme.typography.bodyLarge,
+                fontFamily = chrome.font,
+                modifier = Modifier.weight(1f),
+            )
+            MadSwitch(checked = checked, onCheckedChange = { onToggle() })
+        }
     }
 }
 
