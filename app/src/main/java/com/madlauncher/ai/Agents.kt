@@ -23,7 +23,7 @@ data class LocalAgent(
     val repeatPenalty: Float = 1.1f,
     val contextLength: Int = 4096,
     val maxTokens: Int = 512,
-    /** Capability ids from [Capabilities]. */
+    /** Old on/off groups (internet, phone, skills). Only read once to migrate to scopes; see [PermissionGrants.migrate]. */
     val capabilities: Set<String> = emptySet(),
     /** Tools the user switched off inside an enabled capability. */
     val disabledTools: Set<String> = emptySet(),
@@ -90,7 +90,10 @@ object AgentStore {
     fun load(context: Context): List<LocalAgent> {
         val raw = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("agents", null) ?: return emptyList()
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(LocalAgent::fromJson) }
+        val agents = (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(LocalAgent::fromJson) }
+        // Agents saved before scopes existed keep what their old switches allowed. Runs once.
+        runCatching { AiPermissions.store(context).migrateOnce(agents) }
+        return agents
     }
 
     fun save(context: Context, agents: List<LocalAgent>) {
@@ -111,6 +114,7 @@ object AgentStore {
         val list = load(context).filterNot { it.id == id }
         save(context, list)
         ChatStore.clear(context, id)
+        AiPermissions.store(context).reset(id)
         return list
     }
 
@@ -162,3 +166,4 @@ object ChatStore {
         file(context, agentId).delete()
     }
 }
+

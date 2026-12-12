@@ -40,6 +40,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material3.AlertDialog
@@ -73,7 +74,16 @@ import androidx.compose.ui.unit.sp
 import com.madlauncher.ai.AgentRunner
 import com.madlauncher.ai.AgentStore
 import com.madlauncher.ai.AgentTool
-import com.madlauncher.ai.Capabilities
+import com.madlauncher.ai.AccessChoice
+import com.madlauncher.ai.AccessHandler
+import com.madlauncher.ai.AgentTemplate
+import com.madlauncher.ai.AgentTemplates
+import com.madlauncher.ai.AgentTools
+import com.madlauncher.ai.AiPermissions
+import com.madlauncher.ai.PermissionGrants
+import com.madlauncher.ai.Scope
+import com.madlauncher.ai.ScopeState
+import com.madlauncher.ai.Scopes
 import com.madlauncher.ai.ChatMessage
 import com.madlauncher.ai.ChatStore
 import com.madlauncher.ai.EngineState
@@ -147,6 +157,47 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
     val version by ModelStore.version.collectAsState()
     val agents = remember { mutableStateListOf<LocalAgent>().apply { addAll(AgentStore.load(context)) } }
     val models = remember(version) { ModelStore.list(context) }
+    var picking by remember { mutableStateOf(false) }
+    fun create(template: AgentTemplate) {
+        val same = agents.count { it.options["template"] == template.id }
+        val created = LocalAgent(
+            id = UUID.randomUUID().toString(),
+            name = if (same == 0) template.name else "${template.name} ${same + 1}",
+            avatar = template.avatar,
+            systemPrompt = template.prompt,
+            modelId = models.firstOrNull()?.id,
+            options = mapOf("template" to template.id),
+        )
+        AgentStore.upsert(context, created)
+        agents.add(created)
+        picking = false
+        // A new agent holds no scopes. Templates only suggest some; the chat asks for each one.
+        if (template.suggested.isEmpty()) onSettings(created.id) else onOpen(created.id)
+    }
+    if (picking) {
+        AlertDialog(
+            onDismissRequest = { picking = false },
+            containerColor = AiColors.Card2,
+            title = { Text("New agent", color = AiColors.Fg) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Every agent starts with no access to your phone. You decide what it may use.", color = AiColors.Muted, fontSize = 13.sp)
+                    AgentTemplates.all.forEach { t ->
+                        AiCard(onClick = { create(t) }) {
+                            Text(t.avatar + "  " + t.title, color = AiColors.Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                t.summary + if (t.suggested.isEmpty()) "" else " It will ask for: " + t.suggested.joinToString(", ") { Scopes.title(it) } + ".",
+                                color = AiColors.Muted,
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+        )
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "Run AI on this phone. Download a model, then make agents with their own prompt, skills and tools.",
@@ -154,16 +205,7 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
             fontSize = 14.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AiButton("New agent") {
-                val created = LocalAgent(
-                    id = UUID.randomUUID().toString(),
-                    name = if (agents.isEmpty()) "Assistant" else "Agent ${agents.size + 1}",
-                    modelId = models.firstOrNull()?.id,
-                )
-                AgentStore.upsert(context, created)
-                agents.add(created)
-                onSettings(created.id)
-            }
+            AiButton("New agent") { picking = true }
             AiButton("Models (${models.size})", primary = false, onClick = onModels)
             AiButton("Skills", primary = false, onClick = onSkills)
         }
@@ -181,7 +223,7 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
                     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                         Text(agent.name, color = AiColors.Fg, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            (model?.displayName ?: "No model picked") + capsLine(agent),
+                            (model?.displayName ?: "No model picked") + capsLine(context, agent),
                             color = AiColors.Muted,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -195,14 +237,43 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
     }
 }
 
-private fun capsLine(agent: LocalAgent): String {
-    val names = Capabilities.all.filter { it.id in agent.capabilities }.map { it.title }
-    return if (names.isEmpty()) "" else " · " + names.joinToString(", ")
+private fun capsLine(context: Context, agent: LocalAgent): String {
+    val allowed = AiPermissions.grants(context, agent.id).allowed()
+    val names = Scopes.all.filter { it.id in allowed }.map { it.title }
+    return if (names.isEmpty()) " · No access" else " · " + names.joinToString(", ")
 }
 
 // ------------------------------------------------------------------ Chat
 
 private class PendingConfirm(val tool: AgentTool, val call: ToolCall, val answer: CompletableDeferred<Boolean>)
+
+/** A request card waiting in the chat: "<agent> wants access to <scope>: <why>". */
+private class PendingAccess(
+    val agent: LocalAgent,
+    val scope: Scope,
+    val why: String,
+    val allowOnce: Boolean,
+    val answer: CompletableDeferred<AccessChoice>,
+)
+
+/** Asks Android for runtime permissions and waits for the answer. */
+@Composable
+private fun rememberAndroidPermissionAsker(): suspend (List<String>) -> Boolean {
+    var pending by remember { mutableStateOf<CompletableDeferred<Boolean>?>(null) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        pending?.complete(res.isNotEmpty() && res.values.all { it })
+        pending = null
+    }
+    return remember {
+        val ask: suspend (List<String>) -> Boolean = { perms ->
+            val d = CompletableDeferred<Boolean>()
+            pending = d
+            launcher.launch(perms.toTypedArray())
+            d.await()
+        }
+        ask
+    }
+}
 
 @Composable
 private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Unit) {
@@ -215,7 +286,19 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
     var confirm by remember { mutableStateOf<PendingConfirm?>(null) }
+    var access by remember { mutableStateOf<PendingAccess?>(null) }
     var clearAsk by remember { mutableStateOf(false) }
+    val askAndroid = rememberAndroidPermissionAsker()
+    val handler = remember {
+        object : AccessHandler {
+            override suspend fun request(agent: LocalAgent, scope: Scope, why: String): AccessChoice {
+                val p = PendingAccess(agent, scope, why, allowOnce = true, answer = CompletableDeferred())
+                access = p
+                return try { p.answer.await() } finally { access = null }
+            }
+            override suspend fun ensureAndroid(permissions: List<String>) = askAndroid(permissions)
+        }
+    }
     val engine by LocalLlm.state.collectAsState()
     val listState = rememberLazyListState()
     val a = agent ?: run {
@@ -230,8 +313,39 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
             LocalLlm.unloadLater()
         }
     }
-    LaunchedEffect(messages.size, partial.length) {
-        val count = messages.size + if (busy) 1 else 0
+    // A template only suggests scopes. Each one is shown as a request the first time the chat opens.
+    LaunchedEffect(agentId) {
+        val current = agent ?: return@LaunchedEffect
+        val tpl = AgentTemplates.byId(current.options["template"])
+        if (tpl == null || current.options["setup"] == "done") return@LaunchedEffect
+        val store = AiPermissions.store(context)
+        for (sid in tpl.suggested) {
+            val scope = Scopes.byId[sid] ?: continue
+            if (store.load(current.id).state(sid) != ScopeState.ASK) continue
+            val p = PendingAccess(current, scope, scope.why, allowOnce = false, answer = CompletableDeferred())
+            access = p
+            val choice = try { p.answer.await() } finally { access = null }
+            when (choice) {
+                AccessChoice.ALWAYS -> {
+                    store.set(current.id, sid, ScopeState.ALLOWED)
+                    val need = AiPermissions.missingAndroid(context, sid)
+                    if (need.isNotEmpty()) askAndroid(need)
+                    messages += ChatMessage("access", "Always allowed ${scope.title} for ${current.name}", tool = sid)
+                }
+                AccessChoice.DENY -> {
+                    store.set(current.id, sid, ScopeState.NOT_ALLOWED)
+                    messages += ChatMessage("access", "Denied ${scope.title} for ${current.name}", tool = sid)
+                }
+                else -> {}
+            }
+            ChatStore.save(context, agentId, messages)
+        }
+        val done = current.copy(options = current.options + ("setup" to "done"))
+        AgentStore.upsert(context, done)
+        agent = done
+    }
+    LaunchedEffect(messages.size, partial.length, access) {
+        val count = messages.size + (if (busy) 1 else 0) + (if (access != null) 1 else 0)
         if (count > 0) listState.scrollToItem(count - 1)
     }
 
@@ -252,6 +366,7 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
                     confirm = pending
                     pending.answer.await()
                 },
+                access = handler,
                 events = object : AgentRunner.Events {
                     override fun onPartial(text: String) { partial = text }
                     override fun onMessage(message: ChatMessage) {
@@ -303,7 +418,7 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
             if (messages.isEmpty() && !busy) {
                 item {
                     Text(
-                        "Say hi to ${a.name}. Everything stays on this phone" + if (Capabilities.INTERNET in a.capabilities) ", unless it searches the web." else ".",
+                        "Say hi to ${a.name}. Everything stays on this phone" + if (Scopes.INTERNET in AiPermissions.grants(context, a.id).allowed()) ", unless it searches the web." else ".",
                         color = AiColors.Muted,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(vertical = 16.dp),
@@ -311,6 +426,9 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
                 }
             }
             itemsIndexed(messages) { _, m -> MessageRow(m) }
+            if (access != null) {
+                item { access?.let { p -> AccessCard(p) } }
+            }
             if (busy) {
                 item {
                     val showing = when {
@@ -334,6 +452,7 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
                         if (busy) {
                             LocalLlm.stop()
                             confirm?.answer?.complete(false)
+                            access?.answer?.complete(AccessChoice.SKIP)
                         } else {
                             send()
                         }
@@ -387,6 +506,34 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
     }
 }
 
+/** "<Agent> wants access to <Scope>: <why>" with Allow once / Always for this agent / Deny. */
+@Composable
+private fun AccessCard(p: PendingAccess) {
+    AiCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Lock, contentDescription = null, tint = AiColors.Warn, modifier = Modifier.size(18.dp))
+            Text(
+                "${p.agent.name} wants access to ${p.scope.title}",
+                color = AiColors.Fg,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        Text(p.why.replaceFirstChar { it.uppercase() }, color = AiColors.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (p.allowOnce) AiButton("Allow once", primary = false) { p.answer.complete(AccessChoice.ONCE) }
+            AiButton("Always for this agent") { p.answer.complete(AccessChoice.ALWAYS) }
+            if (p.allowOnce) {
+                AiButton("Deny", primary = false) { p.answer.complete(AccessChoice.DENY) }
+            } else {
+                AiButton("Not now", primary = false) { p.answer.complete(AccessChoice.SKIP) }
+                AiButton("Deny", primary = false) { p.answer.complete(AccessChoice.DENY) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun MessageRow(m: ChatMessage) {
     when {
@@ -397,6 +544,7 @@ private fun MessageRow(m: ChatMessage) {
             ToolLine("Using ${m.tool}", null)
         }
         m.role == "tool" -> ToolLine(m.tool ?: "tool", m.text)
+        m.role == "access" -> ToolLine(m.text, null, Icons.Outlined.Lock)
         m.error -> Bubble(m.text, mine = false, error = true)
         else -> Bubble(m.text, mine = false)
     }
@@ -421,7 +569,7 @@ private fun Bubble(text: String, mine: Boolean, error: Boolean = false) {
 }
 
 @Composable
-private fun ToolLine(title: String, detail: String?) {
+private fun ToolLine(title: String, detail: String?, icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Outlined.Build) {
     var open by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
@@ -432,7 +580,7 @@ private fun ToolLine(title: String, detail: String?) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.Build, contentDescription = null, tint = AiColors.Muted, modifier = Modifier.size(16.dp))
+            Icon(icon, contentDescription = null, tint = AiColors.Muted, modifier = Modifier.size(16.dp))
             Text(
                 if (detail == null) title else "Result from $title",
                 color = AiColors.Muted,
@@ -470,6 +618,17 @@ private fun AgentSettingsScreen(agentId: String, onBack: () -> Unit, onModels: (
     fun update(next: LocalAgent) {
         agent = next
         AgentStore.upsert(context, next)
+    }
+    var grants by remember(agentId) { mutableStateOf(AiPermissions.grants(context, agentId)) }
+    val cs = rememberCoroutineScope()
+    val askAndroid = rememberAndroidPermissionAsker()
+    fun setScope(s: Scope, next: ScopeState) {
+        grants = AiPermissions.store(context).set(agentId, s.id, next)
+        if (next == ScopeState.ALLOWED) {
+            // MAD itself may still lack the Android permission: ask right after the user allows.
+            val need = AiPermissions.missingAndroid(context, s.id)
+            if (need.isNotEmpty()) cs.launch { askAndroid(need) }
+        }
     }
     Column(Modifier.fillMaxSize()) {
         TopBar("${a.name} settings", onBack)
@@ -525,34 +684,41 @@ private fun AgentSettingsScreen(agentId: String, onBack: () -> Unit, onModels: (
                 }
             }
 
-            AiSection("Abilities")
-            Capabilities.all.forEach { cap ->
-                val on = cap.id in a.capabilities
-                AiSwitchRow(cap.title, cap.summary, on) { checked ->
-                    update(a.copy(capabilities = if (checked) a.capabilities + cap.id else a.capabilities - cap.id))
-                }
-                if (on) {
-                    val tools = cap.tools(context)
-                    if (cap.id != Capabilities.SKILLS) {
-                        tools.forEach { t ->
+            AiSection("Permissions")
+            Text(
+                "What ${a.name} may use on your phone. It starts with nothing. A tool is only shown to the model once its scope is Allowed. If the agent needs a scope that is on Ask, it asks you in the chat. Not allowed is remembered until you change it.",
+                color = AiColors.Muted,
+                fontSize = 12.sp,
+            )
+            Scopes.all.forEach { s ->
+                val state = grants.state(s.id)
+                val scopeTools = AgentTools.all.filter { s.id in it.scopes }
+                PermissionRow(s, state, scopeTools.map { it.name.replace('_', ' ') }) { next -> setScope(s, next) }
+                if (state == ScopeState.ALLOWED) {
+                    if (s.id == Scopes.SKILLS) {
+                        if (skills.isEmpty()) {
+                            Text("No skills yet.", color = AiColors.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp))
+                        }
+                        skills.forEach { sk ->
+                            CheckRow(sk.name, sk.description, sk.id in a.skills) { checked ->
+                                update(a.copy(skills = if (checked) a.skills + sk.id else a.skills - sk.id))
+                            }
+                        }
+                        AiButton("Manage skills", primary = false, modifier = Modifier.padding(start = 12.dp), onClick = onSkills)
+                    } else {
+                        scopeTools.forEach { t ->
                             ToolToggle(t, enabled = t.name !in a.disabledTools) { enabled ->
                                 update(a.copy(disabledTools = if (enabled) a.disabledTools - t.name else a.disabledTools + t.name))
                             }
                         }
                     }
-                    if (cap.id == Capabilities.PHONE) PhoneHints(a)
-                    if (cap.id == Capabilities.SKILLS) {
-                        if (skills.isEmpty()) {
-                            Text("No skills yet.", color = AiColors.Muted, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp))
-                        }
-                        skills.forEach { s ->
-                            CheckRow(s.name, s.description, s.id in a.skills) { checked ->
-                                update(a.copy(skills = if (checked) a.skills + s.id else a.skills - s.id))
-                            }
-                        }
-                        AiButton("Manage skills", primary = false, modifier = Modifier.padding(start = 12.dp), onClick = onSkills)
-                    }
+                    PhoneHints(a, s.id)
                 }
+            }
+            AiButton("Reset permissions", primary = false, modifier = Modifier.padding(top = 4.dp)) {
+                AiPermissions.store(context).reset(a.id)
+                grants = PermissionGrants()
+                Toast.makeText(context, "${a.name} has no access again", Toast.LENGTH_SHORT).show()
             }
             AiSwitchRow(
                 "Auto-approve actions",
@@ -622,6 +788,35 @@ private fun ModelPicker(models: List<LocalModel>, selected: String?, onPick: (St
     }
 }
 
+/** One scope: its name, what it unlocks, and a Not allowed / Ask / Allowed choice. */
+@Composable
+private fun PermissionRow(scope: Scope, state: ScopeState, toolNames: List<String>, onChange: (ScopeState) -> Unit) {
+    AiCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(scope.title, color = AiColors.Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(
+                state.label,
+                color = when (state) {
+                    ScopeState.ALLOWED -> AiColors.Good
+                    ScopeState.NOT_ALLOWED -> AiColors.Bad
+                    ScopeState.ASK -> AiColors.Muted
+                },
+                fontSize = 12.sp,
+            )
+        }
+        Text(scope.summary, color = AiColors.Muted, fontSize = 12.sp)
+        Text(
+            if (toolNames.isEmpty()) "No tool uses this yet." else "Tools: " + toolNames.joinToString(", "),
+            color = AiColors.Muted,
+            fontSize = 11.sp,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+            ScopeState.values().forEach { st -> AiChip(st.label, selected = st == state) { onChange(st) } }
+        }
+    }
+}
+
 @Composable
 private fun ToolToggle(tool: AgentTool, enabled: Boolean, onChange: (Boolean) -> Unit) {
     CheckRow(
@@ -657,7 +852,7 @@ private fun CheckRow(title: String, subtitle: String, checked: Boolean, onChange
 
 /** Permissions are asked only once the matching tool is on. */
 @Composable
-private fun PhoneHints(agent: LocalAgent) {
+private fun PhoneHints(agent: LocalAgent, scopeId: String) {
     val context = LocalContext.current
     var tick by remember { mutableStateOf(0) }
     val lifecycle = androidx.compose.ui.platform.LocalLifecycleOwner.current
@@ -667,14 +862,14 @@ private fun PhoneHints(agent: LocalAgent) {
         onDispose { lifecycle.lifecycle.removeObserver(obs) }
     }
     if (tick < 0) return
-    if (PhoneTools.SetBrightness.name !in agent.disabledTools && !Settings.System.canWrite(context)) {
+    if (scopeId == Scopes.DEVICE && PhoneTools.SetBrightness.name !in agent.disabledTools && !Settings.System.canWrite(context)) {
         HintRow("System brightness needs “Modify system settings” for MAD. Without it, brightness only changes on this screen.", "Allow") {
             runCatching {
                 context.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
     }
-    if (PhoneTools.NavAction.name !in agent.disabledTools &&
+    if (scopeId == Scopes.NAVIGATION && PhoneTools.NavAction.name !in agent.disabledTools &&
         com.madlauncher.a11y.MadAccessibilityService.instance == null &&
         !MadOsRuntime.isMadOs(context)
     ) {
@@ -990,3 +1185,4 @@ private fun SkillEditScreen(skillId: String?, onBack: () -> Unit) {
         }
     }
 }
+

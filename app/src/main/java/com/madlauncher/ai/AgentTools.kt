@@ -17,6 +17,7 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import com.madlauncher.a11y.MadAccessibilityService
+import com.madlauncher.platform.MadOsRuntime
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
@@ -38,6 +39,8 @@ interface AgentTool {
     val params: List<ToolParam>
     /** Changes something on the phone or leaves MAD: ask first unless the agent auto-approves. */
     val needsConfirm: Boolean
+    /** Scopes the agent must hold before this tool is listed or runs. See [Scopes]. */
+    val scopes: Set<String>
     /** Short line for the confirm dialog, e.g. "Set an alarm for 07:30". */
     fun describe(args: JSONObject): String = name + " " + args.toString()
     /** A sample request and the JSON args, used as a few-shot example in the prompt. */
@@ -45,36 +48,14 @@ interface AgentTool {
     suspend fun run(ctx: ToolContext, args: JSONObject): String
 }
 
-/** A group of tools the user switches on per agent. Add new ones to [Capabilities.all]. */
-data class Capability(
-    val id: String,
-    val title: String,
-    val summary: String,
-    val tools: (Context) -> List<AgentTool>,
-)
-
-object Capabilities {
-    const val INTERNET = "internet"
-    const val SKILLS = "skills"
-    const val PHONE = "phone"
-
-    val all: List<Capability> = listOf(
-        Capability(INTERNET, "Internet access", "Search the web with DuckDuckGo and read pages.") { InternetTools.all },
-        Capability(SKILLS, "Skills", "Use the skills you picked below.") { listOf(SkillTool) },
-        Capability(PHONE, "Phone management", "Open apps, alarms, timers, calendar, flashlight, volume, brightness, settings, battery and storage, sharing, and Back/Home/Recents.") { PhoneTools.all },
-    )
-
-    /** Tools this agent may call right now. */
-    fun toolsFor(context: Context, agent: LocalAgent): List<AgentTool> =
-        all.filter { it.id in agent.capabilities }
-            .flatMap { it.tools(context) }
-            .filterNot { it.name in agent.disabledTools }
-            .let { tools -> if (Capabilities.SKILLS in agent.capabilities && agent.skills.isEmpty()) tools.filterNot { it === SkillTool } else tools }
+/** Every tool MAD offers to local agents. Which ones an agent sees depends on its granted scopes. */
+object AgentTools {
+    val all: List<AgentTool> get() = InternetTools.all + SkillTool + PhoneTools.all + MoreTools.all
 }
 
-private fun JSONObject.str(key: String): String = optString(key).trim()
+internal fun JSONObject.str(key: String): String = optString(key).trim()
 
-private fun startSafely(context: Context, intent: Intent): Boolean {
+internal fun startSafely(context: Context, intent: Intent): Boolean {
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     return try {
         context.startActivity(intent)
@@ -155,6 +136,7 @@ object InternetTools {
     }
 
     object WebSearch : AgentTool {
+        override val scopes = setOf(Scopes.INTERNET)
         override val name = "web_search"
         override val example = "what's the weather in Paris today?" to """{"query": "weather Paris today"}"""
         override val description = "Search the web (DuckDuckGo). Returns titles, links and snippets."
@@ -170,6 +152,7 @@ object InternetTools {
     }
 
     object FetchUrl : AgentTool {
+        override val scopes = setOf(Scopes.INTERNET)
         override val name = "fetch_url"
         override val description = "Read a web page as plain text (first part only)."
         override val params = listOf(ToolParam("url", "string", "the full http(s) address"))
@@ -183,6 +166,7 @@ object InternetTools {
     }
 
     object OpenUrl : AgentTool {
+        override val scopes = setOf(Scopes.INTERNET)
         override val name = "open_url"
         override val description = "Open a web address in the user's browser."
         override val params = listOf(ToolParam("url", "string", "the address to open"))
@@ -198,6 +182,7 @@ object InternetTools {
 // ---------------------------------------------------------------- Skills
 
 object SkillTool : AgentTool {
+    override val scopes = setOf(Scopes.SKILLS)
     override val name = "read_skill"
     override val description = "Load the full instructions of one of your skills before you follow it."
     override val params = listOf(ToolParam("name", "string", "the skill name from the list"))
@@ -222,6 +207,7 @@ object PhoneTools {
     )
 
     object OpenApp : AgentTool {
+        override val scopes = setOf(Scopes.DEVICE)
         override val name = "open_app"
         override val example = "open the camera" to """{"name": "Camera"}"""
         override val description = "Open an installed app by its name."
@@ -246,6 +232,7 @@ object PhoneTools {
     }
 
     object SetAlarm : AgentTool {
+        override val scopes = setOf(Scopes.ALARMS)
         override val name = "set_alarm"
         override val example = "wake me at 6:45" to """{"hour": 6, "minute": 45}"""
         override val description = "Set an alarm in the clock app."
@@ -267,6 +254,7 @@ object PhoneTools {
     }
 
     object SetTimer : AgentTool {
+        override val scopes = setOf(Scopes.ALARMS)
         override val name = "set_timer"
         override val description = "Start a countdown timer."
         override val params = listOf(
@@ -288,6 +276,7 @@ object PhoneTools {
     }
 
     object CreateEvent : AgentTool {
+        override val scopes = setOf(Scopes.CALENDAR)
         override val name = "create_event"
         override val description = "Open the calendar with a new event filled in."
         override val params = listOf(
@@ -313,6 +302,7 @@ object PhoneTools {
     }
 
     object Flashlight : AgentTool {
+        override val scopes = setOf(Scopes.DEVICE)
         override val name = "flashlight"
         override val example = "turn on the flashlight" to """{"on": true}"""
         override val description = "Turn the flashlight on or off."
@@ -329,6 +319,7 @@ object PhoneTools {
     }
 
     object SetVolume : AgentTool {
+        override val scopes = setOf(Scopes.DEVICE)
         override val name = "set_volume"
         override val description = "Set a volume level."
         override val params = listOf(
@@ -353,6 +344,7 @@ object PhoneTools {
     }
 
     object SetBrightness : AgentTool {
+        override val scopes = setOf(Scopes.DEVICE)
         override val name = "set_brightness"
         override val description = "Set screen brightness."
         override val params = listOf(ToolParam("level", "number", "0-100 percent"))
@@ -396,13 +388,17 @@ object PhoneTools {
     )
 
     object OpenSettings : AgentTool {
+        override val scopes = setOf(Scopes.DEVICE)
         override val name = "open_settings"
         override val description = "Open a page of the phone's Settings."
         override val params = listOf(ToolParam("page", "string", settingsPages.keys.joinToString("|")))
         override val needsConfirm = true
         override fun describe(args: JSONObject) = "Open ${args.str("page").ifBlank { "main" }} settings"
         override suspend fun run(ctx: ToolContext, args: JSONObject): String {
-            val action = settingsPages[args.str("page").lowercase().replace(' ', '_')] ?: Settings.ACTION_SETTINGS
+            val page = args.str("page").lowercase().replace(' ', '_')
+            // MAD OS is never sent to Accessibility settings.
+            if (page == "accessibility" && MadOsRuntime.isMadOs(ctx.context)) return "That settings page isn't available on this device."
+            val action = settingsPages[page] ?: Settings.ACTION_SETTINGS
             val intent = Intent(action)
             if (action == Settings.ACTION_APP_NOTIFICATION_SETTINGS) intent.putExtra(Settings.EXTRA_APP_PACKAGE, ctx.context.packageName)
             return if (startSafely(ctx.context, intent) || startSafely(ctx.context, Intent(Settings.ACTION_SETTINGS))) "Settings opened." else "Couldn't open Settings."
@@ -410,6 +406,7 @@ object PhoneTools {
     }
 
     object BatteryStatus : AgentTool {
+        override val scopes = setOf(Scopes.DEVICE)
         override val name = "battery_status"
         override val example = "how much battery do I have?" to "{}"
         override val description = "Read battery level and charging state."
@@ -425,6 +422,7 @@ object PhoneTools {
     }
 
     object StorageStatus : AgentTool {
+        override val scopes = setOf(Scopes.FILES)
         override val name = "storage_status"
         override val description = "Read free and total storage and RAM."
         override val params = emptyList<ToolParam>()
@@ -439,6 +437,7 @@ object PhoneTools {
     }
 
     object ShareText : AgentTool {
+        override val scopes = setOf(Scopes.DEVICE)
         override val name = "share_text"
         override val description = "Open the share sheet with some text, so the user picks an app."
         override val params = listOf(ToolParam("text", "string", "what to share"))
@@ -451,6 +450,7 @@ object PhoneTools {
     }
 
     object NavAction : AgentTool {
+        override val scopes = setOf(Scopes.NAVIGATION)
         override val name = "nav_action"
         override val description = "Press Back, Home or Recents, or pull down notifications (uses MAD's accessibility service)."
         override val params = listOf(ToolParam("action", "string", "back|home|recents|notifications"))
@@ -458,7 +458,8 @@ object PhoneTools {
         override fun describe(args: JSONObject) = "Press ${args.str("action")}"
         override suspend fun run(ctx: ToolContext, args: JSONObject): String {
             val service = MadAccessibilityService.instance
-                ?: return "MAD's accessibility service is off, so I can't press buttons. Turn on Mad Launcher under Settings > Accessibility."
+                ?: return if (MadOsRuntime.isMadOs(ctx.context)) "Back, Home and Recents aren't available through this tool on this device."
+                else "MAD's accessibility service is off, so I can't press buttons. Turn on Mad Launcher under Settings > Accessibility."
             val action = when (args.str("action").lowercase()) {
                 "back" -> AccessibilityService.GLOBAL_ACTION_BACK
                 "home" -> AccessibilityService.GLOBAL_ACTION_HOME
@@ -470,3 +471,4 @@ object PhoneTools {
         }
     }
 }
+
