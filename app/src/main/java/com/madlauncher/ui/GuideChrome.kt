@@ -7,9 +7,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,7 +18,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.unit.Dp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -85,13 +89,14 @@ fun guidePalette(): GuidePalette {
 @Composable
 fun DefaultThemeGuide(
     modifier: Modifier = Modifier,
+    opaque: Boolean = false,
     content: @Composable (GuidePalette) -> Unit,
 ) {
     val appearance = remember { AppearanceSettings().withFullTheme(MadLookId.MAD) }
     MadLauncherTheme(appearance = appearance) {
         val chrome = appearance.lookChrome(LocalMadTheme.current.colors)
         CompositionLocalProvider(LocalLookChrome provides chrome) {
-            GuideScreen(appearance = appearance, modifier = modifier, content = content)
+            GuideScreen(appearance = appearance, modifier = modifier, opaque = opaque, content = content)
         }
     }
 }
@@ -118,6 +123,7 @@ fun GuideSystemBars(lightBackground: Boolean) {
 fun GuideScreen(
     appearance: AppearanceSettings = AppearanceSettings(),
     modifier: Modifier = Modifier,
+    opaque: Boolean = false,
     content: @Composable (GuidePalette) -> Unit,
 ) {
     val theme = LocalMadTheme.current
@@ -138,7 +144,12 @@ fun GuideScreen(
     } else {
         guidePalette()
     }
-    val backdrop = if (appearance.madLookChosen) theme.colors.bg.copy(alpha = chrome.scrim.coerceAtLeast(0.55f)) else palette.bg
+    val backdrop = when {
+        opaque -> theme.colors.bg.copy(alpha = 1f)
+        appearance.madLookChosen -> theme.colors.bg.copy(alpha = chrome.scrim.coerceAtLeast(0.55f))
+        else -> palette.bg
+    }
+    val (topInset, bottomInset) = guideBarInsets()
     GuideSystemBars(lightBackground = backdrop.luminance() > 0.5f)
     Box(
         modifier = modifier
@@ -157,8 +168,7 @@ fun GuideScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
+                .padding(top = topInset, bottom = bottomInset),
         ) {
             content(palette)
         }
@@ -206,4 +216,29 @@ fun GuideTextButton(
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp),
     )
+}
+
+/**
+ * Status and nav bar heights, even when the home window hides the bars or a parent
+ * already used the insets. Titles must never sit under the clock.
+ */
+@Composable
+internal fun guideBarInsets(): Pair<Dp, Dp> {
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val compose = WindowInsets.safeDrawing
+    val composeTop = compose.getTop(density)
+    val composeBottom = compose.getBottom(density)
+    val root = ViewCompat.getRootWindowInsets(view)
+    val bars = root?.getInsetsIgnoringVisibility(
+        WindowInsetsCompat.Type.statusBars() or WindowInsetsCompat.Type.displayCutout(),
+    )
+    val nav = root?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.navigationBars())
+    val fallbackTop = runCatching {
+        val id = view.resources.getIdentifier("status_bar_height", "dimen", "android")
+        if (id > 0) view.resources.getDimensionPixelSize(id) else 0
+    }.getOrDefault(0)
+    val top = maxOf(composeTop, bars?.top ?: 0, fallbackTop)
+    val bottom = maxOf(composeBottom, nav?.bottom ?: 0)
+    return with(density) { top.toDp() to bottom.toDp() }
 }

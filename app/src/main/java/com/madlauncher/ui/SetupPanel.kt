@@ -98,7 +98,7 @@ fun SetupPanel(vm: LauncherViewModel) {
     )
     val last = titles.lastIndex
     if (step == 0) {
-        DefaultThemeGuide { palette ->
+        DefaultThemeGuide(opaque = true) { palette ->
             FeatureTour(
                 palette = palette,
                 onDone = { vm.leaveTourForSetup() },

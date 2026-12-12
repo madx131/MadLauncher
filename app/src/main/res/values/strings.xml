@@ -1183,6 +1183,8 @@
     <string name="about_actionbox_heading">What powers Action Box</string>
     <string name="about_actionbox_body">Commands, DuckDuckGo answers, and ! search used by Action Box. A ! search opens that site on this phone.</string>
     <string name="about_ddg_heading">Powered by DuckDuckGo</string>
+    <string name="about_ddg_site">Visit duckduckgo.com</string>
+    <string name="about_ddg_bangs">See every !bang at duckduckgo.com/bangs</string>
     <string name="about_ddg_body">Instant answers and the public ! shortcuts are from DuckDuckGo. Their browser is a separate app.</string>
     <string name="about_ddg_complete_heading">For the complete experience</string>
     <string name="about_ddg_complete_body">Get the DuckDuckGo app from the store for private browsing, Email Protection, Duck.ai, and optional VPN / subscription features. MAD already uses their answers and ! shortcuts.</string>
