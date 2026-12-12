@@ -187,6 +187,12 @@ fun SettingsOverlay(
     LaunchedEffect(route) {
         SettingsFocus.target?.let { if (it.route != route) SettingsFocus.clear() }
     }
+    // A setting that is not on its page right now (a dock that is off) must not flash later.
+    LaunchedEffect(SettingsFocus.target) {
+        val pending = SettingsFocus.target ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(6_000)
+        SettingsFocus.clear(pending)
+    }
 
     val titleRes = settingsPageTitleRes(route)
     val title = if (titleRes != null) stringResource(titleRes) else commandEditTitle(vm.commandEditId)
