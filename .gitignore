@@ -54,3 +54,7 @@ tools/jadx.zip
 tools/jadx/
 tools/sm-src/
 tools/__pycache__/
+
+# CMake / NDK (AI Assistant llama.cpp build)
+.cxx/
+app/.cxx/
