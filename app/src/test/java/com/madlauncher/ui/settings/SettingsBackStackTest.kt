@@ -43,7 +43,7 @@ class SettingsBackStackTest {
     @Test
     fun actionBoxCommands() {
         assertEquals(
-            SettingsRoute.EDIT_DOCKS,
+            SettingsRoute.HUB,
             SettingsBackStack.parent(SettingsRoute.ACTION_BOX_COMMANDS, fromActionBox = false, independentActionBox = false),
         )
         assertNull(

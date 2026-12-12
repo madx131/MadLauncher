@@ -61,102 +61,110 @@ fun GlanceSettingsPage(vm: LauncherViewModel) {
                 .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(stringResource(R.string.glance_elements), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            s.order.forEach { id ->
-                val on = id in s.enabled
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(glanceElementLabel(id), color = c.fg, fontSize = 15.sp)
-                        if (id == GlanceElements.UNREAD) {
-                            Text(
-                                if (on) {
-                                    stringResource(R.string.settings_experimental_widget_badges_on)
-                                } else {
-                                    stringResource(R.string.settings_experimental_widget_badges_off)
-                                },
-                                color = c.muted,
-                                fontSize = 12.sp,
-                            )
-                        }
-                    }
-                    MadSwitch(checked = on, onCheckedChange = { vm.setGlanceElement(id, it) })
-                }
-                if (on) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.glance_style),
-                                color = c.fg,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                            )
-                            ElementStyleControls(id = id, settings = s, onPatch = { vm.patchGlance(it) })
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                stringResource(R.string.glance_font),
-                                color = c.fg,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
-                            )
-                            ElementTypeControls(type = s.typeOf(id), showTitle = false) { next ->
-                                vm.patchGlance { it.copy(types = it.types + (id to next)) }
+            SettingTarget(SettingId.GLANCE_ELEMENTS) {
+                Text(stringResource(R.string.glance_elements), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                s.order.forEach { id ->
+                    val on = id in s.enabled
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(glanceElementLabel(id), color = c.fg, fontSize = 15.sp)
+                            if (id == GlanceElements.UNREAD) {
+                                Text(
+                                    if (on) {
+                                        stringResource(R.string.settings_experimental_widget_badges_on)
+                                    } else {
+                                        stringResource(R.string.settings_experimental_widget_badges_off)
+                                    },
+                                    color = c.muted,
+                                    fontSize = 12.sp,
+                                )
                             }
                         }
+                        MadSwitch(checked = on, onCheckedChange = { vm.setGlanceElement(id, it) })
                     }
-                    val fallback = glanceElementFallback(id, c.fg, c.primary, c.muted)
-                    AccentColorPicker(
-                        selectedArgb = s.colors[id] ?: (fallback.toArgb().toLong() and 0xFFFFFFFFL),
-                        onPick = { argb -> vm.patchGlance { it.copy(colors = it.colors + (id to argb)) } },
-                        title = glanceElementColorTitle(id),
-                        subtitle = glanceElementColorCaption(id),
+                    if (on) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.glance_style),
+                                    color = c.fg,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                )
+                                ElementStyleControls(id = id, settings = s, onPatch = { vm.patchGlance(it) })
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    stringResource(R.string.glance_font),
+                                    color = c.fg,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp,
+                                )
+                                ElementTypeControls(type = s.typeOf(id), showTitle = false) { next ->
+                                    vm.patchGlance { it.copy(types = it.types + (id to next)) }
+                                }
+                            }
+                        }
+                        val fallback = glanceElementFallback(id, c.fg, c.primary, c.muted)
+                        AccentColorPicker(
+                            selectedArgb = s.colors[id] ?: (fallback.toArgb().toLong() and 0xFFFFFFFFL),
+                            onPick = { argb -> vm.patchGlance { it.copy(colors = it.colors + (id to argb)) } },
+                            title = glanceElementColorTitle(id),
+                            subtitle = glanceElementColorCaption(id),
+                        )
+                    }
+                }
+            }
+            SettingTarget(SettingId.GLANCE_PLACE_SEPARATE) {
+                Text(stringResource(R.string.glance_place_separate), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                GlanceElements.all.forEach { id ->
+                    Text(
+                        stringResource(R.string.glance_place_one, glanceElementLabel(id)),
+                        color = c.primary,
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(lookCorner())
+                            .clickable { vm.addWidget(GlanceElements.homeWidgetId(id)) }
+                            .padding(vertical = 8.dp),
                     )
                 }
             }
-            Text(stringResource(R.string.glance_place_separate), color = c.fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            GlanceElements.all.forEach { id ->
-                Text(
-                    stringResource(R.string.glance_place_one, glanceElementLabel(id)),
-                    color = c.primary,
-                    fontSize = 15.sp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(lookCorner())
-                        .clickable { vm.addWidget(GlanceElements.homeWidgetId(id)) }
-                        .padding(vertical = 8.dp),
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.glance_background), color = c.fg, fontSize = 15.sp)
-                    Text(stringResource(R.string.glance_background_sub), color = c.muted, fontSize = 12.sp)
+            SettingTarget(SettingId.GLANCE_BACKGROUND) {
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.glance_background), color = c.fg, fontSize = 15.sp)
+                        Text(stringResource(R.string.glance_background_sub), color = c.muted, fontSize = 12.sp)
+                    }
+                    MadSwitch(checked = s.background, onCheckedChange = { on -> vm.patchGlance { it.copy(background = on) } })
                 }
-                MadSwitch(checked = s.background, onCheckedChange = { on -> vm.patchGlance { it.copy(background = on) } })
+                if (s.background) {
+                    AccentColorPicker(
+                        selectedArgb = s.backgroundArgb,
+                        onPick = { argb -> vm.patchGlance { it.copy(backgroundArgb = argb) } },
+                        title = stringResource(R.string.glance_background),
+                        subtitle = stringResource(R.string.glance_background_sub),
+                    )
+                }
             }
-            if (s.background) {
-                AccentColorPicker(
-                    selectedArgb = s.backgroundArgb,
-                    onPick = { argb -> vm.patchGlance { it.copy(backgroundArgb = argb) } },
-                    title = stringResource(R.string.glance_background),
-                    subtitle = stringResource(R.string.glance_background_sub),
+            SettingTarget(SettingId.GLANCE_ALPHA) {
+                Text(stringResource(R.string.glance_alpha), color = c.fg, fontSize = 14.sp)
+                MadSlider(
+                    value = s.alpha,
+                    onValueChange = { value -> vm.patchGlance { it.copy(alpha = value) } },
+                    valueRange = 0.05f..1f,
                 )
             }
-            Text(stringResource(R.string.glance_alpha), color = c.fg, fontSize = 14.sp)
-            MadSlider(
-                value = s.alpha,
-                onValueChange = { value -> vm.patchGlance { it.copy(alpha = value) } },
-                valueRange = 0.05f..1f,
-            )
         }
     }
 }
@@ -213,30 +221,34 @@ fun MultiWidgetSettingsPage(vm: LauncherViewModel) {
                 )
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.glance_background), color = c.fg, fontSize = 15.sp)
-                Text(stringResource(R.string.glance_background_sub), color = c.muted, fontSize = 12.sp)
+        SettingTarget(SettingId.MULTI_BACKGROUND) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.glance_background), color = c.fg, fontSize = 15.sp)
+                    Text(stringResource(R.string.glance_background_sub), color = c.muted, fontSize = 12.sp)
+                }
+                MadSwitch(
+                    checked = board.background,
+                    onCheckedChange = { on -> vm.patchMulti(item.id) { it.copy(background = on) } },
+                )
             }
-            MadSwitch(
-                checked = board.background,
-                onCheckedChange = { on -> vm.patchMulti(item.id) { it.copy(background = on) } },
+            if (board.background) {
+                AccentColorPicker(
+                    selectedArgb = board.backgroundArgb,
+                    onPick = { argb -> vm.patchMulti(item.id) { it.copy(backgroundArgb = argb) } },
+                    title = stringResource(R.string.glance_background),
+                    subtitle = stringResource(R.string.glance_background_sub),
+                )
+            }
+        }
+        SettingTarget(SettingId.MULTI_ALPHA) {
+            Text(stringResource(R.string.glance_alpha), color = c.fg, fontSize = 14.sp)
+            MadSlider(
+                value = board.alpha,
+                onValueChange = { value -> vm.patchMulti(item.id) { it.copy(alpha = value) } },
+                valueRange = 0.05f..1f,
             )
         }
-        if (board.background) {
-            AccentColorPicker(
-                selectedArgb = board.backgroundArgb,
-                onPick = { argb -> vm.patchMulti(item.id) { it.copy(backgroundArgb = argb) } },
-                title = stringResource(R.string.glance_background),
-                subtitle = stringResource(R.string.glance_background_sub),
-            )
-        }
-        Text(stringResource(R.string.glance_alpha), color = c.fg, fontSize = 14.sp)
-        MadSlider(
-            value = board.alpha,
-            onValueChange = { value -> vm.patchMulti(item.id) { it.copy(alpha = value) } },
-            valueRange = 0.05f..1f,
-        )
     }
 }
 

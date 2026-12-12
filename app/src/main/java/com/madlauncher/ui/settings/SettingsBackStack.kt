@@ -1,6 +1,9 @@
 package com.madlauncher.ui.settings
 
-/** Nested settings routes. Nav shortcuts live on the hub. Social browser and MAD Recents live under Extras. */
+/**
+ * Nested settings routes. Home screen and the app drawer also open from Themes;
+ * that opener passes its own parent. Social browser and MAD Recents live under Extras.
+ */
 object SettingsBackStack {
     fun parent(
         route: SettingsRoute?,
@@ -14,9 +17,8 @@ object SettingsBackStack {
         SettingsRoute.SHARE_APK -> SettingsRoute.EXTRAS
         SettingsRoute.CHATS -> SettingsRoute.EXTRAS
         SettingsRoute.ACTION_BOX_COMMANDS -> when {
-            independentActionBox -> SettingsRoute.HUB
-            fromActionBox -> null
-            else -> SettingsRoute.EDIT_DOCKS
+            fromActionBox && !independentActionBox -> null
+            else -> SettingsRoute.HUB
         }
         SettingsRoute.THEME_PRESETS,
         SettingsRoute.THEME_STYLE,
