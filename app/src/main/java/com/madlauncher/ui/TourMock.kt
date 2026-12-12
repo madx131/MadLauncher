@@ -113,7 +113,7 @@ internal fun TourPhone(
     content: @Composable BoxScope.(TourFrame) -> Unit,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val width = minOf(maxWidth, 255.dp)
+        val width = minOf(maxWidth, 235.dp)
         val height = width * 2f
         val frame = TourFrame(width, height, LocalDensity.current.fontScale)
         CompositionLocalProvider(LocalTourFrame provides frame) {
@@ -541,8 +541,8 @@ internal fun MockSettingsRow(
 
 /** Breadcrumb band at the top of a scene. */
 @Composable
-internal fun MockPathBand(f: TourFrame, text: String, alpha: Float = 1f) {
+internal fun MockPathBand(f: TourFrame, text: String, alpha: Float = 1f, y: Float = 0.045f) {
     if (alpha <= 0.01f) return
-    Block(f, 0.03f, 0.045f, 0.94f, 0.05f, Color.Black.copy(alpha = 0.72f), 10f, alpha = alpha)
-    Words(f, 0.05f, 0.054f, text, 9.5f, Color.White, FontWeight.SemiBold, w = 0.9f, align = TextAlign.Center, lines = 2, alpha = alpha)
+    Block(f, 0.03f, y, 0.94f, 0.05f, Color.Black.copy(alpha = 0.72f), 10f, alpha = alpha)
+    Words(f, 0.05f, y + 0.009f, text, 9.5f, Color.White, FontWeight.SemiBold, w = 0.9f, align = TextAlign.Center, lines = 2, alpha = alpha)
 }

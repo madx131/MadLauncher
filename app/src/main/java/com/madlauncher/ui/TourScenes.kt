@@ -609,7 +609,7 @@ internal fun DockScene(motion: Boolean) = TourScene(motion, 17000, 0.50f) { f, t
         val flip = if (t >= 0.845f && t < 0.905f) 0f else 1f
         MockSettingsRow(f, 0.30f, stringResource(R.string.dock_second_row), switch = flip, alpha = docks, highlight = true)
         Words(f, 0.06f, 0.38f, stringResource(R.string.dock_second_row_hint), 9.5f, Mock.muted, w = 0.88f, lines = 4, alpha = docks)
-        MockPathBand(f, dockPath(), docks)
+        MockPathBand(f, dockPath(), docks, y = 0.80f)
     }
     path
 }
@@ -1064,7 +1064,7 @@ internal fun NavScene(motion: Boolean) = TourScene(motion, 20000, 0.97f) { f, t 
         Words(f, 0.06f, 0.30f, stringResource(R.string.tour_a11y_system), 10f, Mock.blue, FontWeight.SemiBold, alpha = a11y)
         PhoneRow(f, 0.325f, stringResource(R.string.tour_a11y_talkback), stringResource(R.string.tour_a11y_off), a11y * 0.6f)
         PhoneRow(f, 0.40f, stringResource(R.string.tour_a11y_select), stringResource(R.string.tour_a11y_off), a11y * 0.6f)
-        MockPathBand(f, a11yPath(), a11y)
+        MockPathBand(f, a11yPath(), a11y, y = 0.80f)
     }
     val service = window(t, tapMad + 0.025f, tapAllow + 0.05f)
     if (service > 0.01f) {
