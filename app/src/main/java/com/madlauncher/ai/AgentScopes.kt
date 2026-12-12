@@ -270,3 +270,65 @@ object AgentTemplates {
 
     fun byId(id: String?): AgentTemplate? = all.firstOrNull { it.id == id }
 }
+
+
+/**
+ * Lock-line notes in the chat are saved as codes ("@note:always|internet|Assistant"), not as English,
+ * so the chat shows them in the phone's language. [decode] also reads notes saved by the first version.
+ */
+object AccessNote {
+    const val ONCE = "once"
+    const val ALWAYS = "always"
+    const val DENY = "deny"
+    const val SKIP = "skip"
+    private const val PREFIX = "@note:"
+
+    fun encode(kind: String, scopeId: String, agentName: String = ""): String =
+        PREFIX + kind + "|" + scopeId + "|" + agentName
+
+    data class Parsed(val kind: String, val scopeId: String, val agentName: String)
+
+    fun decode(text: String): Parsed? {
+        if (text.startsWith(PREFIX)) {
+            val p = text.removePrefix(PREFIX).split('|', limit = 3)
+            if (p.size < 2) return null
+            return Parsed(p[0], p[1], p.getOrElse(2) { "" })
+        }
+        // Notes written before they became codes.
+        val legacy = listOf(
+            Regex("^Always allowed (.+) for (.+)$") to ALWAYS,
+            Regex("^Denied (.+) for (.+)$") to DENY,
+            Regex("^Allowed (.+) once$") to ONCE,
+            Regex("^Skipped (.+)$") to SKIP,
+        )
+        for ((rx, kind) in legacy) {
+            val m = rx.find(text) ?: continue
+            val title = m.groupValues[1]
+            val scope = Scopes.all.firstOrNull { it.title == title } ?: continue
+            return Parsed(kind, scope.id, m.groupValues.getOrElse(2) { "" })
+        }
+        return null
+    }
+}
+
+/** Why an access request is shown. Codes stand for fixed texts so they can be translated in the chat. */
+object AccessWhy {
+    const val MESSAGE = "@why:message"
+    const val WANTS = "@why:wants:"
+    fun scope(scopeId: String) = "@why:scope:" + scopeId
+
+    sealed interface Parsed {
+        data object Message : Parsed
+        data class Wants(val action: String) : Parsed
+        data class ScopeWhy(val scopeId: String) : Parsed
+        data class Free(val text: String) : Parsed
+    }
+
+    fun decode(why: String, scope: Scope): Parsed = when {
+        why == MESSAGE -> Parsed.Message
+        why.startsWith(WANTS) -> Parsed.Wants(why.removePrefix(WANTS))
+        why.startsWith("@why:scope:") -> Parsed.ScopeWhy(why.removePrefix("@why:scope:"))
+        why == scope.why -> Parsed.ScopeWhy(scope.id)
+        else -> Parsed.Free(why)
+    }
+}

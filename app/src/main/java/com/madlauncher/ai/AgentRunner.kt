@@ -94,10 +94,10 @@ class AgentRunner(
         val store = AiPermissions.store(context)
         val choice = access.request(agent, scope, why)
         val note = when (choice) {
-            AccessChoice.ONCE -> { once += scope.id; "Allowed ${scope.title} once" }
-            AccessChoice.ALWAYS -> { store.set(agent.id, scope.id, ScopeState.ALLOWED); "Always allowed ${scope.title} for ${agent.name}" }
-            AccessChoice.DENY -> { store.set(agent.id, scope.id, ScopeState.NOT_ALLOWED); "Denied ${scope.title} for ${agent.name}" }
-            AccessChoice.SKIP -> "Skipped ${scope.title}"
+            AccessChoice.ONCE -> { once += scope.id; AccessNote.encode(AccessNote.ONCE, scope.id) }
+            AccessChoice.ALWAYS -> { store.set(agent.id, scope.id, ScopeState.ALLOWED); AccessNote.encode(AccessNote.ALWAYS, scope.id, agent.name) }
+            AccessChoice.DENY -> { store.set(agent.id, scope.id, ScopeState.NOT_ALLOWED); AccessNote.encode(AccessNote.DENY, scope.id, agent.name) }
+            AccessChoice.SKIP -> AccessNote.encode(AccessNote.SKIP, scope.id)
         }
         events.onMessage(ChatMessage("access", note, tool = scope.id))
         if (choice == AccessChoice.DENY || choice == AccessChoice.SKIP) return false
@@ -119,7 +119,7 @@ class AgentRunner(
         // The user asked for something that needs a scope the agent doesn't hold yet.
         val lastUser = history.lastOrNull { it.role == "user" }?.text.orEmpty()
         ScopeFilter.detect(lastUser, store.load(agent.id), once, usable).take(3).forEach { scope ->
-            resolve(scope, "your message looks like it needs this", once, events, access)
+            resolve(scope, AccessWhy.MESSAGE, once, events, access)
         }
 
         var steps = 0
@@ -157,7 +157,7 @@ class AgentRunner(
                     scope.id in ScopeFilter.granted(grants, once) -> "${scope.title} is already allowed."
                     scope !in requestable -> "There is nothing you can do with ${scope.title}."
                     else -> {
-                        val why = call.args.optString("reason").trim().ifBlank { scope.why }
+                        val why = call.args.optString("reason").trim().ifBlank { AccessWhy.scope(scope.id) }
                         if (resolve(scope, why, once, events, access)) {
                             val now = ScopeFilter.visible(usable, store.load(agent.id), once, emptySet(), hasSkills)
                                 .filter { scope.id in it.scopes }.joinToString(", ") { it.name }
@@ -176,7 +176,7 @@ class AgentRunner(
                         blocked = "The user has not allowed ${scope.title} for this agent. Tell them you can't do that."
                         break
                     }
-                    if (!resolve(scope, "it wants to " + tool.describe(call.args).replaceFirstChar { it.lowercase() }, once, events, access)) {
+                    if (!resolve(scope, AccessWhy.WANTS + tool.describe(call.args).replaceFirstChar { it.lowercase() }, once, events, access)) {
                         blocked = "The user declined access to ${scope.title}. Tell them you can't do that without it."
                         break
                     }
@@ -203,4 +203,5 @@ class AgentRunner(
         }
     }
 }
+
 

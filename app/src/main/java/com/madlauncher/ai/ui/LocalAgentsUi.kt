@@ -74,7 +74,11 @@ import androidx.compose.ui.unit.sp
 import com.madlauncher.ai.AgentRunner
 import com.madlauncher.ai.AgentStore
 import com.madlauncher.ai.AgentTool
+import com.madlauncher.R
+import androidx.compose.ui.res.stringResource
 import com.madlauncher.ai.AccessChoice
+import com.madlauncher.ai.AccessNote
+import com.madlauncher.ai.AccessWhy
 import com.madlauncher.ai.AccessHandler
 import com.madlauncher.ai.AgentTemplate
 import com.madlauncher.ai.AgentTemplates
@@ -162,7 +166,7 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
         val same = agents.count { it.options["template"] == template.id }
         val created = LocalAgent(
             id = UUID.randomUUID().toString(),
-            name = if (same == 0) template.name else "${template.name} ${same + 1}",
+            name = templateName(context, template).let { if (same == 0) it else context.getString(R.string.ai_perm_numbered_name, it, same + 1) },
             avatar = template.avatar,
             systemPrompt = template.prompt,
             modelId = models.firstOrNull()?.id,
@@ -178,15 +182,15 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
         AlertDialog(
             onDismissRequest = { picking = false },
             containerColor = AiColors.Card2,
-            title = { Text("New agent", color = AiColors.Fg) },
+            title = { Text(stringResource(R.string.ai_perm_new_agent), color = AiColors.Fg) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Every agent starts with no access to your phone. You decide what it may use.", color = AiColors.Muted, fontSize = 13.sp)
+                    Text(stringResource(R.string.ai_perm_template_intro), color = AiColors.Muted, fontSize = 13.sp)
                     AgentTemplates.all.forEach { t ->
                         AiCard(onClick = { create(t) }) {
-                            Text(t.avatar + "  " + t.title, color = AiColors.Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                            Text(t.avatar + "  " + stringResource(templateTitleRes(t.id)), color = AiColors.Fg, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                             Text(
-                                t.summary + if (t.suggested.isEmpty()) "" else " It will ask for: " + t.suggested.joinToString(", ") { Scopes.title(it) } + ".",
+                                stringResource(templateSummaryRes(t.id)) + if (t.suggested.isEmpty()) "" else " " + stringResource(R.string.ai_perm_template_asks, t.suggested.map { scopeTitle(it) }.joinToString(", ")),
                                 color = AiColors.Muted,
                                 fontSize = 12.sp,
                             )
@@ -195,7 +199,7 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
                 }
             },
             confirmButton = {},
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.cancel)) } },
         )
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -205,7 +209,7 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
             fontSize = 14.sp,
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AiButton("New agent") { picking = true }
+            AiButton(stringResource(R.string.ai_perm_new_agent)) { picking = true }
             AiButton("Models (${models.size})", primary = false, onClick = onModels)
             AiButton("Skills", primary = false, onClick = onSkills)
         }
@@ -239,8 +243,8 @@ private fun AgentList(onOpen: (String) -> Unit, onSettings: (String) -> Unit, on
 
 private fun capsLine(context: Context, agent: LocalAgent): String {
     val allowed = AiPermissions.grants(context, agent.id).allowed()
-    val names = Scopes.all.filter { it.id in allowed }.map { it.title }
-    return if (names.isEmpty()) " · No access" else " · " + names.joinToString(", ")
+    val names = Scopes.all.filter { it.id in allowed }.map { context.getString(scopeTitleRes(it.id)) }
+    return if (names.isEmpty()) " · " + context.getString(R.string.ai_perm_no_access) else " · " + names.joinToString(", ")
 }
 
 // ------------------------------------------------------------------ Chat
@@ -322,7 +326,7 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
         for (sid in tpl.suggested) {
             val scope = Scopes.byId[sid] ?: continue
             if (store.load(current.id).state(sid) != ScopeState.ASK) continue
-            val p = PendingAccess(current, scope, scope.why, allowOnce = false, answer = CompletableDeferred())
+            val p = PendingAccess(current, scope, AccessWhy.scope(scope.id), allowOnce = false, answer = CompletableDeferred())
             access = p
             val choice = try { p.answer.await() } finally { access = null }
             when (choice) {
@@ -330,11 +334,11 @@ private fun AgentChat(agentId: String, onBack: () -> Unit, onSettings: () -> Uni
                     store.set(current.id, sid, ScopeState.ALLOWED)
                     val need = AiPermissions.missingAndroid(context, sid)
                     if (need.isNotEmpty()) askAndroid(need)
-                    messages += ChatMessage("access", "Always allowed ${scope.title} for ${current.name}", tool = sid)
+                    messages += ChatMessage("access", AccessNote.encode(AccessNote.ALWAYS, sid, current.name), tool = sid)
                 }
                 AccessChoice.DENY -> {
                     store.set(current.id, sid, ScopeState.NOT_ALLOWED)
-                    messages += ChatMessage("access", "Denied ${scope.title} for ${current.name}", tool = sid)
+                    messages += ChatMessage("access", AccessNote.encode(AccessNote.DENY, sid, current.name), tool = sid)
                 }
                 else -> {}
             }
@@ -513,22 +517,22 @@ private fun AccessCard(p: PendingAccess) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Lock, contentDescription = null, tint = AiColors.Warn, modifier = Modifier.size(18.dp))
             Text(
-                "${p.agent.name} wants access to ${p.scope.title}",
+                stringResource(R.string.ai_perm_wants_access, p.agent.name, scopeTitle(p.scope.id)),
                 color = AiColors.Fg,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(start = 8.dp),
             )
         }
-        Text(p.why.replaceFirstChar { it.uppercase() }, color = AiColors.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+        Text(accessWhyText(p.scope, p.why), color = AiColors.Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (p.allowOnce) AiButton("Allow once", primary = false) { p.answer.complete(AccessChoice.ONCE) }
-            AiButton("Always for this agent") { p.answer.complete(AccessChoice.ALWAYS) }
+            if (p.allowOnce) AiButton(stringResource(R.string.ai_perm_allow_once), primary = false) { p.answer.complete(AccessChoice.ONCE) }
+            AiButton(stringResource(R.string.ai_perm_always)) { p.answer.complete(AccessChoice.ALWAYS) }
             if (p.allowOnce) {
-                AiButton("Deny", primary = false) { p.answer.complete(AccessChoice.DENY) }
+                AiButton(stringResource(R.string.ai_perm_deny), primary = false) { p.answer.complete(AccessChoice.DENY) }
             } else {
-                AiButton("Not now", primary = false) { p.answer.complete(AccessChoice.SKIP) }
-                AiButton("Deny", primary = false) { p.answer.complete(AccessChoice.DENY) }
+                AiButton(stringResource(R.string.ai_perm_not_now), primary = false) { p.answer.complete(AccessChoice.SKIP) }
+                AiButton(stringResource(R.string.ai_perm_deny), primary = false) { p.answer.complete(AccessChoice.DENY) }
             }
         }
     }
@@ -544,7 +548,7 @@ private fun MessageRow(m: ChatMessage) {
             ToolLine("Using ${m.tool}", null)
         }
         m.role == "tool" -> ToolLine(m.tool ?: "tool", m.text)
-        m.role == "access" -> ToolLine(m.text, null, Icons.Outlined.Lock)
+        m.role == "access" -> ToolLine(accessNoteText(m.text), null, Icons.Outlined.Lock)
         m.error -> Bubble(m.text, mine = false, error = true)
         else -> Bubble(m.text, mine = false)
     }
@@ -684,9 +688,9 @@ private fun AgentSettingsScreen(agentId: String, onBack: () -> Unit, onModels: (
                 }
             }
 
-            AiSection("Permissions")
+            AiSection(stringResource(R.string.ai_perm_section))
             Text(
-                "What ${a.name} may use on your phone. It starts with nothing. A tool is only shown to the model once its scope is Allowed. If the agent needs a scope that is on Ask, it asks you in the chat. Not allowed is remembered until you change it.",
+                stringResource(R.string.ai_perm_help, a.name),
                 color = AiColors.Muted,
                 fontSize = 12.sp,
             )
@@ -715,10 +719,10 @@ private fun AgentSettingsScreen(agentId: String, onBack: () -> Unit, onModels: (
                     PhoneHints(a, s.id)
                 }
             }
-            AiButton("Reset permissions", primary = false, modifier = Modifier.padding(top = 4.dp)) {
+            AiButton(stringResource(R.string.ai_perm_reset), primary = false, modifier = Modifier.padding(top = 4.dp)) {
                 AiPermissions.store(context).reset(a.id)
                 grants = PermissionGrants()
-                Toast.makeText(context, "${a.name} has no access again", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.getString(R.string.ai_perm_reset_toast, a.name), Toast.LENGTH_SHORT).show()
             }
             AiSwitchRow(
                 "Auto-approve actions",
@@ -793,9 +797,9 @@ private fun ModelPicker(models: List<LocalModel>, selected: String?, onPick: (St
 private fun PermissionRow(scope: Scope, state: ScopeState, toolNames: List<String>, onChange: (ScopeState) -> Unit) {
     AiCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(scope.title, color = AiColors.Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Text(scopeTitle(scope.id), color = AiColors.Fg, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             Text(
-                state.label,
+                stringResource(scopeStateRes(state)),
                 color = when (state) {
                     ScopeState.ALLOWED -> AiColors.Good
                     ScopeState.NOT_ALLOWED -> AiColors.Bad
@@ -804,15 +808,15 @@ private fun PermissionRow(scope: Scope, state: ScopeState, toolNames: List<Strin
                 fontSize = 12.sp,
             )
         }
-        Text(scope.summary, color = AiColors.Muted, fontSize = 12.sp)
+        Text(stringResource(scopeSummaryRes(scope.id)), color = AiColors.Muted, fontSize = 12.sp)
         Text(
-            if (toolNames.isEmpty()) "No tool uses this yet." else "Tools: " + toolNames.joinToString(", "),
+            if (toolNames.isEmpty()) stringResource(R.string.ai_perm_no_tool) else stringResource(R.string.ai_perm_tools, toolNames.joinToString(", ")),
             color = AiColors.Muted,
             fontSize = 11.sp,
             modifier = Modifier.padding(top = 2.dp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
-            ScopeState.values().forEach { st -> AiChip(st.label, selected = st == state) { onChange(st) } }
+            ScopeState.values().forEach { st -> AiChip(stringResource(scopeStateRes(st)), selected = st == state) { onChange(st) } }
         }
     }
 }
@@ -1186,3 +1190,109 @@ private fun SkillEditScreen(skillId: String?, onBack: () -> Unit) {
     }
 }
 
+
+// ------------------------------------------------------------------ Permission strings
+
+internal fun scopeTitleRes(id: String): Int = when (id) {
+    Scopes.INTERNET -> R.string.ai_scope_internet
+    Scopes.CONTACTS -> R.string.ai_scope_contacts
+    Scopes.PHOTOS -> R.string.ai_scope_photos
+    Scopes.FILES -> R.string.ai_scope_files
+    Scopes.CALENDAR -> R.string.ai_scope_calendar
+    Scopes.LOCATION -> R.string.ai_scope_location
+    Scopes.CAMERA -> R.string.ai_scope_camera
+    Scopes.MICROPHONE -> R.string.ai_scope_microphone
+    Scopes.PHONE_SMS -> R.string.ai_scope_phone_sms
+    Scopes.NOTIFICATIONS -> R.string.ai_scope_notifications
+    Scopes.ALARMS -> R.string.ai_scope_alarms
+    Scopes.DEVICE -> R.string.ai_scope_device
+    Scopes.NAVIGATION -> R.string.ai_scope_navigation
+    else -> R.string.ai_scope_skills
+}
+
+private fun scopeSummaryRes(id: String): Int = when (id) {
+    Scopes.INTERNET -> R.string.ai_scope_internet_summary
+    Scopes.CONTACTS -> R.string.ai_scope_contacts_summary
+    Scopes.PHOTOS -> R.string.ai_scope_photos_summary
+    Scopes.FILES -> R.string.ai_scope_files_summary
+    Scopes.CALENDAR -> R.string.ai_scope_calendar_summary
+    Scopes.LOCATION -> R.string.ai_scope_location_summary
+    Scopes.CAMERA -> R.string.ai_scope_camera_summary
+    Scopes.MICROPHONE -> R.string.ai_scope_microphone_summary
+    Scopes.PHONE_SMS -> R.string.ai_scope_phone_sms_summary
+    Scopes.NOTIFICATIONS -> R.string.ai_scope_notifications_summary
+    Scopes.ALARMS -> R.string.ai_scope_alarms_summary
+    Scopes.DEVICE -> R.string.ai_scope_device_summary
+    Scopes.NAVIGATION -> R.string.ai_scope_navigation_summary
+    else -> R.string.ai_scope_skills_summary
+}
+
+private fun scopeWhyRes(id: String): Int = when (id) {
+    Scopes.INTERNET -> R.string.ai_scope_internet_why
+    Scopes.CONTACTS -> R.string.ai_scope_contacts_why
+    Scopes.PHOTOS -> R.string.ai_scope_photos_why
+    Scopes.FILES -> R.string.ai_scope_files_why
+    Scopes.CALENDAR -> R.string.ai_scope_calendar_why
+    Scopes.LOCATION -> R.string.ai_scope_location_why
+    Scopes.CAMERA -> R.string.ai_scope_camera_why
+    Scopes.MICROPHONE -> R.string.ai_scope_microphone_why
+    Scopes.PHONE_SMS -> R.string.ai_scope_phone_sms_why
+    Scopes.NOTIFICATIONS -> R.string.ai_scope_notifications_why
+    Scopes.ALARMS -> R.string.ai_scope_alarms_why
+    Scopes.DEVICE -> R.string.ai_scope_device_why
+    Scopes.NAVIGATION -> R.string.ai_scope_navigation_why
+    else -> R.string.ai_scope_skills_why
+}
+
+private fun scopeStateRes(state: ScopeState): Int = when (state) {
+    ScopeState.NOT_ALLOWED -> R.string.ai_perm_state_not_allowed
+    ScopeState.ASK -> R.string.ai_perm_state_ask
+    ScopeState.ALLOWED -> R.string.ai_perm_state_allowed
+}
+
+private fun templateTitleRes(id: String): Int = when (id) {
+    "search" -> R.string.ai_tpl_search
+    "files" -> R.string.ai_tpl_files
+    "phone" -> R.string.ai_tpl_phone
+    else -> R.string.ai_tpl_blank
+}
+
+private fun templateSummaryRes(id: String): Int = when (id) {
+    "search" -> R.string.ai_tpl_search_summary
+    "files" -> R.string.ai_tpl_files_summary
+    "phone" -> R.string.ai_tpl_phone_summary
+    else -> R.string.ai_tpl_blank_summary
+}
+
+/** The name a new agent gets from its template, in the phone's language. */
+private fun templateName(context: Context, t: AgentTemplate): String =
+    context.getString(if (t.id == "blank") R.string.ai_tpl_blank_name else templateTitleRes(t.id))
+
+@Composable
+private fun scopeTitle(id: String): String = stringResource(scopeTitleRes(id))
+
+/** The reason line on a request card, translated when it is one of the fixed texts. */
+@Composable
+private fun accessWhyText(scope: Scope, why: String): String {
+    val text = when (val p = AccessWhy.decode(why, scope)) {
+        AccessWhy.Parsed.Message -> stringResource(R.string.ai_perm_why_message)
+        is AccessWhy.Parsed.Wants -> stringResource(R.string.ai_perm_why_wants, p.action)
+        is AccessWhy.Parsed.ScopeWhy -> stringResource(scopeWhyRes(p.scopeId))
+        is AccessWhy.Parsed.Free -> p.text
+    }
+    return text.replaceFirstChar { it.uppercase() }
+}
+
+/** A saved lock-line note in the phone's language. Unknown text is shown as it was saved. */
+@Composable
+private fun accessNoteText(saved: String): String {
+    val p = AccessNote.decode(saved) ?: return saved
+    val scope = scopeTitle(p.scopeId)
+    return when (p.kind) {
+        AccessNote.ONCE -> stringResource(R.string.ai_perm_note_once, scope)
+        AccessNote.ALWAYS -> stringResource(R.string.ai_perm_note_always, scope, p.agentName)
+        AccessNote.DENY -> stringResource(R.string.ai_perm_note_deny, scope, p.agentName)
+        AccessNote.SKIP -> stringResource(R.string.ai_perm_note_skip, scope)
+        else -> saved
+    }
+}

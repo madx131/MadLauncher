@@ -235,4 +235,27 @@ class AgentScopesTest {
         // a brand-new agent has no saved grants, whatever template it came from
         assertTrue(GrantStore(MapStore()).load("fresh").allowed().isEmpty())
     }
+    @Test
+    fun lockNotesAreSavedAsCodesAndOldEnglishNotesStillRead() {
+        val code = AccessNote.encode(AccessNote.ALWAYS, Scopes.INTERNET, "My | agent")
+        val p = AccessNote.decode(code)!!
+        assertEquals(AccessNote.ALWAYS, p.kind)
+        assertEquals(Scopes.INTERNET, p.scopeId)
+        assertEquals("My | agent", p.agentName)
+        assertEquals(AccessNote.DENY, AccessNote.decode("Denied Photos & media for Files assistant")!!.kind)
+        assertEquals(Scopes.PHOTOS, AccessNote.decode("Denied Photos & media for Files assistant")!!.scopeId)
+        assertEquals(AccessNote.ONCE, AccessNote.decode("Allowed Internet once")!!.kind)
+        assertEquals(AccessNote.SKIP, AccessNote.decode("Skipped Calendar")!!.kind)
+        assertNull(AccessNote.decode("something else"))
+    }
+
+    @Test
+    fun whyCodesDecodeAndModelReasonsStayAsWritten() {
+        val photos = Scopes.byId.getValue(Scopes.PHOTOS)
+        assertEquals(AccessWhy.Parsed.Message, AccessWhy.decode(AccessWhy.MESSAGE, photos))
+        assertEquals(AccessWhy.Parsed.ScopeWhy(Scopes.PHOTOS), AccessWhy.decode(AccessWhy.scope(Scopes.PHOTOS), photos))
+        assertEquals(AccessWhy.Parsed.ScopeWhy(Scopes.PHOTOS), AccessWhy.decode(photos.why, photos))
+        assertEquals(AccessWhy.Parsed.Wants("turn the flashlight on"), AccessWhy.decode(AccessWhy.WANTS + "turn the flashlight on", photos))
+        assertEquals(AccessWhy.Parsed.Free("to find your pictures"), AccessWhy.decode("to find your pictures", photos))
+    }
 }
